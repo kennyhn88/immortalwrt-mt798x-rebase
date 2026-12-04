@@ -70,6 +70,12 @@ jobs:
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          # kiddin9/oaf duplicates kmod-oaf from packages/open-app-filter
+          # (both define KernelPackage/oaf). The duplicate breaks Kconfig
+          # ("recursive dependency detected", kmod-oaf never builds) and the
+          # final apk install fails with "kmod-oaf (no such package)".
+          # Drop the kiddin9 copy so only open-app-filter provides kmod-oaf.
+          rm -rf package/feeds/kiddin9/oaf
           # Rust host build: prebuilt LLVM download 404s, build LLVM from source.
           if grep -q -- '--set=llvm.download-ci-llvm=true' feeds/packages/lang/rust/Makefile; then
             sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
