@@ -75,6 +75,15 @@ jobs:
             sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
           fi
           grep -q 'llvm.download-ci-llvm=false' feeds/packages/lang/rust/Makefile || echo "note: rust llvm download flag not present"
+          # First defconfig in a fresh checkout silently drops packages: the
+          # package metadata (tmp/.config-package.in) is not yet generated
+          # when Kconfig first reads it. Run defconfig once to warm up the
+          # tree, restore the requested config, then run defconfig again so
+          # all requested packages resolve. (Verified locally: a fresh clone
+          # drops 18/22 on the first defconfig and keeps all 22 on the
+          # second, after re-copying the config.)
+          make defconfig
+          cp configs/rax3000m.config .config
           make defconfig
           grep -E \
             'CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m-emmc=y|CONFIG_KERNEL_DEBUG_INFO_BTF=y' \
