@@ -1,0 +1,35 @@
+#!/bin/sh
+
+[ "$(board_name)" = "cmcc,rax3000m-emmc" ] || exit 0
+
+# LAN: 192.168.168.1
+uci -q set network.lan.ipaddr='192.168.168.1'
+uci -q set network.lan.netmask='255.255.255.0'
+uci -q set dhcp.lan.start='100'
+uci -q set dhcp.lan.limit='150'
+uci -q commit network
+uci -q commit dhcp
+
+# WiFi: SSID Rax3000m, no password, all bands on.
+# Loop over every radio/iface instead of hardcoding radio0/radio1,
+# because the MTK wifi driver may name them differently.
+[ -e /etc/config/wireless ] || /sbin/wifi config
+for radio in $(uci show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.]*\)=wifi-device/\1/p"); do
+	uci set wireless."$radio".disabled='0'
+done
+for iface in $(uci show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.]*\)=wifi-iface/\1/p"); do
+	uci set wireless."$iface".ssid='Rax3000m'
+	uci set wireless."$iface".encryption='none'
+	uci -q delete wireless."$iface".key
+done
+uci commit wireless
+
+# Default theme: Vantage
+uci -q set luci.main.mediaurlbase='/luci-static/vantage'
+uci -q commit luci
+
+# Root password: root (hash only, no plaintext in repo)
+ROOT_HASH='$6$7a563f7e10b4a84f$BbfS1kfV1iBHu9EkmlJAa.S8sGiB4Xhz2ql5IvEnutchOxzS1oz9ZL7KXbaKyU/yAduNxR6cq2YK2DhoUHdaz1'
+sed -i "s|^root:[^:]*:|root:${ROOT_HASH}:|" /etc/shadow
+
+exit 0

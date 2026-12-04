@@ -196,6 +196,7 @@ platform_do_upgrade() {
 	hiveton,h5000m|\
 	huasifei,wh3000-emmc|\
 	huasifei,wh3000-pro-emmc|\
+	cmcc,rax3000m-emmc|\
 	sl,3000-emmc|\
 	smartrg,sdg-8612|\
 	smartrg,sdg-8614|\
@@ -206,6 +207,7 @@ platform_do_upgrade() {
 	smartrg,sdg-8734)
 		CI_KERNPART="kernel"
 		CI_ROOTPART="rootfs"
+		CI_METHOD="emmc"
 		emmc_do_upgrade "$1"
 		;;
 	airtel,aap4221zy)
@@ -437,6 +439,7 @@ platform_check_image() {
 		;;
 	creatlentem,clt-r30b1|\
 	creatlentem,clt-r30b1-112m|\
+	cmcc,rax3000m-emmc|\
 	hiveton,h5000m|\
 	nradio,c8-668gl|\
 	zhao,7981r128)
@@ -499,6 +502,7 @@ platform_copy_config() {
 	bananapi,bpi-r4-poe|\
 	bananapi,bpi-r4-lite|\
 	cmcc,rax3000m|\
+	cmcc,rax3000m-emmc|\
 	cmcc,rax3000me|\
 	gatonetworks,gdsp|\
 	mediatek,mt7988a-rfb)
