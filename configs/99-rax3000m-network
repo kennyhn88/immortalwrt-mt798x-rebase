@@ -28,6 +28,13 @@ uci commit wireless
 uci -q set system.@system[0].hostname='Rax3000m'
 uci -q commit system
 
+# Auto-mount data partition: /dev/mmcblk0p7 (ext4) to /mnt/mmcblk0p7.
+# block-mount is already in the firmware, but anon_mount is off by default,
+# so the data partition was not mounted (Kenny had to mount it by hand).
+# Enabling anon_mount makes block mount every detected data filesystem on boot.
+uci -q set fstab.@global[0].anon_mount='1'
+uci -q commit fstab
+
 # Default theme: Vantage
 uci -q set luci.main.mediaurlbase='/luci-static/vantage'
 uci -q commit luci
