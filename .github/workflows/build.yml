@@ -76,10 +76,14 @@ jobs:
           # final apk install fails with "kmod-oaf (no such package)".
           # Drop the kiddin9 copy so only open-app-filter provides kmod-oaf.
           rm -rf package/feeds/kiddin9/oaf
+          # sing-box: packages feed has 1.12.25, kiddin9 feed has 1.14.7.
+          # Drop the packages copy so the kiddin9 1.14.7 is used.
+          rm -rf package/feeds/packages/sing-box
           # Rust host build: prebuilt LLVM download 404s, build LLVM from source.
           if grep -q -- '--set=llvm.download-ci-llvm=true' feeds/packages/lang/rust/Makefile; then
             sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
           fi
+          
           grep -q 'llvm.download-ci-llvm=false' feeds/packages/lang/rust/Makefile || echo "note: rust llvm download flag not present"
           # First defconfig in a fresh checkout silently drops packages: the
           # package metadata (tmp/.config-package.in) is not yet generated
