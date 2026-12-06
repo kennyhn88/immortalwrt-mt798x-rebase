@@ -93,7 +93,7 @@ jobs:
           if grep -q -- '--set=llvm.download-ci-llvm=true' feeds/packages/lang/rust/Makefile; then
             sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
           fi
-                  grep -q 'llvm.download-ci-llvm=false' feeds/packages/lang/rust/Makefile || echo "note: rust llvm download flag not present"
+                    grep -q 'llvm.download-ci-llvm=false' feeds/packages/lang/rust/Makefile || echo "note: rust llvm download flag not present"
           # First defconfig in a fresh checkout silently drops packages: the
           # package metadata (tmp/.config-package.in) is not yet generated
           # when Kconfig first reads it. Run defconfig once to warm up the
