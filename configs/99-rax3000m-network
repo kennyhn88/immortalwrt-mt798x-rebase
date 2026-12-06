@@ -24,6 +24,10 @@ for iface in $(uci show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.]*\)=wi
 done
 uci commit wireless
 
+# Hostname: Rax3000m
+uci -q set system.@system[0].hostname='Rax3000m'
+uci -q commit system
+
 # Default theme: Vantage
 uci -q set luci.main.mediaurlbase='/luci-static/vantage'
 uci -q commit luci
