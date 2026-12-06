@@ -48,6 +48,16 @@ jobs:
           cp -a openclash/luci-app-openclash \
             package/luci-app-openclash
 
+      - name: Download OpenClash Meta core (clash_meta)
+        run: |
+          mkdir -p files/etc/openclash/core
+          curl -fL -o /tmp/clash-linux-arm64.tar.gz \
+            https://raw.githubusercontent.com/vernesong/OpenClash/e18b3dfd13ae0eed92c6f0c05b6303923d1e765f/master/meta/clash-linux-arm64.tar.gz
+          tar -xzf /tmp/clash-linux-arm64.tar.gz -C files/etc/openclash/core/
+          mv files/etc/openclash/core/clash files/etc/openclash/core/clash_meta
+          chmod +x files/etc/openclash/core/clash_meta
+          ls -lh files/etc/openclash/core/clash_meta
+
       - name: Restore source downloads
         id: cache-downloads
         uses: actions/cache@v4
@@ -83,7 +93,7 @@ jobs:
           if grep -q -- '--set=llvm.download-ci-llvm=true' feeds/packages/lang/rust/Makefile; then
             sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
           fi
-                    grep -q 'llvm.download-ci-llvm=false' feeds/packages/lang/rust/Makefile || echo "note: rust llvm download flag not present"
+                  grep -q 'llvm.download-ci-llvm=false' feeds/packages/lang/rust/Makefile || echo "note: rust llvm download flag not present"
           # First defconfig in a fresh checkout silently drops packages: the
           # package metadata (tmp/.config-package.in) is not yet generated
           # when Kconfig first reads it. Run defconfig once to warm up the
