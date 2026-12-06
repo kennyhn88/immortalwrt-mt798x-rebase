@@ -116,14 +116,17 @@ jobs:
             luci-app-homeproxy luci-app-ttyd luci-app-ddns luci-app-timewol \
             luci-app-store luci-app-softethervpn luci-app-samba4 luci-app-cloudflared \
             luci-app-openlist2 luci-app-oaf luci-theme-vantage luci-nginx nginx-ssl xz-utils \
-            php8 php8-cli wpad icu ppp ppp-mod-pppoe luci-proto-ppp; do
+            php8 php8-cli wpad icu ppp ppp-mod-pppoe luci-proto-ppp \
+            luci-app-ipsec-vpnd strongswan strongswan-minimal strongswan-mod-xauth-generic \
+            strongswan-mod-kernel-libipsec kmod-ipsec kmod-ipsec4 kmod-ipsec6 \
+            kmod-crypto-cbc kmod-crypto-echainiv kmod-ipt-ipsec; do
             grep -q "^CONFIG_PACKAGE_${p}=y$" .config || MISSING="$MISSING $p"
           done
           if [ -n "$MISSING" ]; then
             echo "ERROR: packages dropped by defconfig:$MISSING"
             exit 1
           fi
-          echo "post-defconfig check: all 26 requested items present"
+          echo "post-defconfig check: all 37 requested items present"
 
       - name: Download prebuilt UA3F APK
         run: |
