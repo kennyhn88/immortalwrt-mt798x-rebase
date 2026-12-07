@@ -149,7 +149,7 @@ const methods = {
 			if (out)
 				mixed_port = out;
 		}
-		return { result: (system(sprintf('http_proxy=http://127.0.0.1:%s https_proxy=http://127.0.0.1:%s /usr/bin/wget --spider -qT3 %s 2>"/dev/null"', mixed_port, mixed_port, url), 3100) === 0) };
+		return { result: (system(sprintf('env http_proxy=http://127.0.0.1:%s https_proxy=http://127.0.0.1:%s /usr/bin/wget --spider -qT3 %s 2>"/dev/null"', mixed_port, mixed_port, url), 3100) === 0) };
 		}
 	},
 
