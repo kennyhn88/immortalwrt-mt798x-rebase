@@ -12,7 +12,7 @@ local function commit_all()
 end
 
 if not file_path then
-	HTTP.redirect(DISP.build_url("admin", "services", "openclash", "config"))
+	HTTP.redirect(DISP.build_url("admin", "vpn", "openclash", "config"))
 	return
 end
 
@@ -259,7 +259,7 @@ o = a:option(Button,"Back", " ")
 o.inputtitle = translate("Back Settings")
 o.inputstyle = "apply"
 o.write = function()
-	HTTP.redirect(DISP.build_url("admin", "services", "openclash", "config"))
+	HTTP.redirect(DISP.build_url("admin", "vpn", "openclash", "config"))
 end
 
 local render_children = m.render_children

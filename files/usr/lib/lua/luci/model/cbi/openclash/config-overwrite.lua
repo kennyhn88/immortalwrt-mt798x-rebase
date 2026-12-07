@@ -435,7 +435,7 @@ o.write = function()
 	m.uci:set("openclash", "config", "enable", 1)
 	m.uci:commit("openclash")
 	SYS.call("/usr/share/openclash/openclash_lgbm.sh >/dev/null 2>&1 &")
-	HTTP.redirect(DISP.build_url("admin", "services", "openclash"))
+	HTTP.redirect(DISP.build_url("admin", "vpn", "openclash"))
 end
 
 o = s:taboption("smart", DummyValue, "flush_smart_cache", translate("Flush Smart Cache"))
@@ -605,7 +605,7 @@ o.write = function()
 	m.uci:set("openclash", "config", "enable", 1)
 	m.uci:commit("openclash")
 	SYS.call("/etc/init.d/openclash restart >/dev/null 2>&1 &")
-	HTTP.redirect(DISP.build_url("admin", "services", "openclash"))
+	HTTP.redirect(DISP.build_url("admin", "vpn", "openclash"))
 end
 
 m:append(Template("openclash/config_editor"))

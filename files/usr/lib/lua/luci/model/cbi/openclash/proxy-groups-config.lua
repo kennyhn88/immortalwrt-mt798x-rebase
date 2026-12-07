@@ -11,7 +11,7 @@ local sid = arg[1]
 local file_path = fs.get_file_path_from_request()
 
 if not file_path then
-	HTTP.redirect(DISP.build_url("admin", "services", "openclash", "servers"))
+	HTTP.redirect(DISP.build_url("admin", "vpn", "openclash", "servers"))
 	return
 end
 
