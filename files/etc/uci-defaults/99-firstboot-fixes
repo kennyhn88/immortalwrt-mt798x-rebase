@@ -1,0 +1,20 @@
+#!/bin/sh
+# 99-firstboot-fixes — 首次启动权限修复（uci-defaults，跑一次即删）
+# 接替已删除的 99-guest-portal 里非门户的部分。门户（自定义门户/访客网络）
+# 已按 Kenny 要求从固件里彻底去掉，本脚本只修两个 push-files 丢执行位的问题。
+
+# wizard init 权限修复 (run #25): /etc/init.d/wizard 在仓库里是 100644，
+# push-files 不保留可执行位，编出来的固件里它不可执行，wizard 服务
+# 从不运行，快捷键写不进 dnsmasq/nginx。开机时修好权限并启动服务。
+if [ -f /etc/init.d/wizard ]; then
+	chmod +x /etc/init.d/wizard
+	/etc/init.d/wizard enable >/dev/null 2>&1
+	/etc/init.d/wizard start >/dev/null 2>&1
+fi
+
+# OTA 在线更新脚本权限修复: /usr/bin/ota-update 在仓库里是 100644，
+# push-files 不保留可执行位，编出来的固件里它不可执行。开机时修好权限。
+# (LuCI 那边是用 sh 调用的, 不依赖这个权限; 命令行直接跑才需要。)
+[ -f /usr/bin/ota-update ] && chmod +x /usr/bin/ota-update
+
+exit 0
