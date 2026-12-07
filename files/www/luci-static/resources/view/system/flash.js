@@ -540,16 +540,16 @@ return view.extend({
 
 
 		if (emmcPartitions.length) {
-			o = s.option(form.SectionValue, 'actions', form.NamedSection, 'actions', 'actions', _('Export eMMC partition'), _('Download the raw contents of the selected eMMC partition.'));
+			o = s.option(form.SectionValue, 'actions', form.NamedSection, 'actions', 'actions', '导出 eMMC 分区', '下载所选 eMMC 分区的原始内容。');
 			ss = o.subsection;
 
-			o = ss.option(form.ListValue, 'emmcselect', _('Choose eMMC partition'));
+			o = ss.option(form.ListValue, 'emmcselect', '选择 eMMC 分区');
 			for (const partition of emmcPartitions)
 				o.value(partition.device, '%s (%s, %1024.2mB)'.format(partition.name, partition.device, partition.size));
 
-			o = ss.option(form.Button, 'emmcdl', _('Download eMMC partition'));
+			o = ss.option(form.Button, 'emmcdl', '下载 eMMC 分区');
 			o.inputstyle = 'action important';
-			o.inputtitle = _('Export partition');
+			o.inputtitle = '导出分区';
 			o.onclick = L.bind(this.handleBlock, this, hostname, 'emmcselect');
 		}
 
