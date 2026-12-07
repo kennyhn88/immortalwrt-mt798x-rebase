@@ -7,7 +7,9 @@
 			"path": "7dollar/home"
 		},
 		"depends": {
-			"acl": [ "luci-theme-7dollar" ],
+			"acl": [
+				"luci-theme-7dollar"
+			],
 			"uci": {
 				"luci": {
 					"main": {
@@ -25,7 +27,9 @@
 			"path": "7dollar/devices"
 		},
 		"depends": {
-			"acl": [ "luci-theme-7dollar" ],
+			"acl": [
+				"luci-theme-7dollar"
+			],
 			"uci": {
 				"luci": {
 					"main": {
@@ -43,7 +47,9 @@
 			"path": "7dollar/apps"
 		},
 		"depends": {
-			"acl": [ "luci-theme-7dollar" ],
+			"acl": [
+				"luci-theme-7dollar"
+			],
 			"uci": {
 				"luci": {
 					"main": {
@@ -54,14 +60,16 @@
 		}
 	},
 	"admin/system/appearance": {
-		"title": "Appearance",
+		"title": "7Dollar设置",
 		"order": 3,
 		"action": {
 			"type": "view",
 			"path": "7dollar/appearance"
 		},
 		"depends": {
-			"acl": [ "luci-theme-7dollar" ]
+			"acl": [
+				"luci-theme-7dollar"
+			]
 		}
 	}
 }
