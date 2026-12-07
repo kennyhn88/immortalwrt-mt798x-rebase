@@ -1,0 +1,55 @@
+#!/bin/sh /etc/rc.common
+# 访客网络强制门户 (Captive Portal) 自启脚本
+# 通过 /usr/sbin/guestportal_web 启动「照片墙+门户」合并服务器（router.php 统一入口）
+# 注意：nft 门户规则的启用/停用由 /usr/sbin/guestportal_ctl 统一管理（避免嵌套 reload 防火墙）
+USE_PROCD=1
+START=99
+STOP=10
+
+GUEST_CFG=/etc/config/guestportal
+
+ensure_cfg() {
+    [ -f "$GUEST_CFG" ] || printf "config portal 'portal'\n" > "$GUEST_CFG"
+    uci -q get guestportal.portal.enabled >/dev/null 2>&1 || uci -q set guestportal.portal.enabled='1'
+}
+
+is_enabled() {
+    ensure_cfg
+    [ "$(uci -q get guestportal.portal.enabled)" = "1" ]
+}
+
+start_service() {
+    # 开关关闭时不启动（nft 规则也由 ctl 一并停用）
+    if ! is_enabled; then
+        return 0
+    fi
+    # 保险：等待 br-guest 拿到 192.168.88.1（最多 30s），避免 php 提前绑定失败
+    local i=0
+    while [ "$i" -lt 30 ]; do
+        if ip addr show br-guest 2>/dev/null | grep -q "192.168.88.1/"; then
+            break
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    procd_open_instance "guestportal"
+    # 关键：必须走包装脚本（内含 PHOTOWALL_WEB 环境变量 + router.php 统一入口）
+    # Kwrt 的 procd_set_param env 不可靠，冷开机时不把多变量 env 传进 php 进程
+    procd_set_param command /usr/sbin/guestportal_web
+    procd_set_param respawn
+    procd_close_instance
+}
+
+stop_service() {
+    :
+}
+
+# UCI 配置 /etc/config/guestportal 一旦变更（uci commit），自动重载本服务
+service_triggers() {
+    procd_add_reload_trigger "guestportal"
+}
+
+reload_service() {
+    # 异步处理：避免在 ubus 回调里同步重启防火墙造成阻塞
+    ( sleep 1; /usr/sbin/guestportal_ctl apply ) >/dev/null 2>&1 &
+}

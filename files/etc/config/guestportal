@@ -1,0 +1,11 @@
+
+config portal 'portal'
+	option enabled '1'
+	option expire '24'
+	option carousel '1'
+	option carousel_interval '5'
+	option show_border '0'
+	option bg_color '#fcfcfc'
+	option redirect 'http://www.google.com.hk/'
+	option rev '1794326632'
+

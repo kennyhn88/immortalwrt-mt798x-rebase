@@ -1,0 +1,54 @@
+#!/bin/sh
+# 访客认证门户 总开关控制（由 LuCI「自定义门户」页面调用）
+# 用法: guestportal_ctl on | off | apply | status
+GUEST_CFG=/etc/config/guestportal
+NFT_SRC=/etc/nftables.d/30-guest-portal.nft
+NFT_OFF=/etc/nftables.d/30-guest-portal.nft.disabled
+
+set_enabled() {
+    [ -f "$GUEST_CFG" ] || printf "config portal 'portal'\n" > "$GUEST_CFG"
+    uci -q get guestportal.portal.enabled >/dev/null 2>&1 || uci -q set guestportal.portal.enabled='1'
+    uci set guestportal.portal.enabled="$1"
+    uci commit guestportal
+}
+
+apply_state() {
+    local en
+    en=$(uci -q get guestportal.portal.enabled)
+    if [ "$en" = "1" ]; then
+        [ -f "$NFT_OFF" ] && mv "$NFT_OFF" "$NFT_SRC"
+        service firewall restart >/dev/null 2>&1
+        /etc/init.d/guestportal restart >/dev/null 2>&1
+        echo "guestportal enabled"
+    else
+        /etc/init.d/guestportal stop >/dev/null 2>&1
+        [ -f "$NFT_SRC" ] && mv "$NFT_SRC" "$NFT_OFF"
+        service firewall restart >/dev/null 2>&1
+        echo "guestportal disabled"
+    fi
+}
+
+case "$1" in
+  on)
+    set_enabled 1
+    apply_state
+    ;;
+  off)
+    set_enabled 0
+    apply_state
+    ;;
+  apply)
+    apply_state
+    ;;
+  status)
+    if [ -f /etc/nftables.d/30-guest-portal.nft ] && /etc/init.d/guestportal status >/dev/null 2>&1; then
+        echo "enabled"
+    else
+        echo "disabled"
+    fi
+    ;;
+  *)
+    echo "usage: $0 on|off|apply|status" >&2
+    exit 1
+    ;;
+esac

@@ -1,0 +1,8 @@
+# 访客隔离主网络 — 常驻规则，不受门户开关(30-guest-portal.nft)启停影响
+# 即使用户关闭弹窗，访客也绝不可访问主网络 192.168.168.0/24
+# 优先级 -150 早于 HomeProxy 的 nat(-100)，在 dnat 改写目的地址之前就丢弃，
+# 彻底阻断访客(含经透明代理)触碰主路由/主网络
+chain guest_portal_isolate {
+    type filter hook prerouting priority -150; policy accept;
+    iifname "br-guest" ip daddr 192.168.168.0/24 drop
+}

@@ -1,0 +1,220 @@
+#!/bin/sh
+# 99-guest-portal — 访客门户首次启动配置（uci-defaults，跑一次即删）
+# 来源：guest_portal_full_install.sh 的第 2/3/4/7 步，改写为首次启动自动执行。
+# 访客 WiFi 密码固定为 88888888；全部操作幂等，已有同名配置会跳过。
+# 静态文件（/www/portal、init、nft、LuCI）已由 files/ 烤进固件，本脚本只做 UCI 配置。
+
+GUEST_IF="guest"
+GUEST_BR="br-guest"
+GUEST_IP="192.168.88.1"
+GUEST_MASK="255.255.255.0"
+GUEST_SSID24="Guest"
+GUEST_SSID5="Guest_5G"
+GUEST_KEY="88888888"
+MAIN_NET="192.168.168.0/24"
+
+# ---------- 还原门户图片（/etc/portal-images.b64 解码到 /www/portal） ----------
+# 图片是二进制，无法直接进 files/，所以以 base64 文本包形式烤进固件，
+# 首次启动时解码还原，解完即删包。
+if [ -f /etc/portal-images.b64 ]; then
+	mkdir -p /www/portal
+	cur=""
+	while IFS= read -r line; do
+		case "$line" in
+			"### FILE: "*)
+				cur="/www/portal/${line#*### FILE: }"
+				: > "$cur.b64"
+				;;
+			"")
+				;;
+			*)
+				[ -n "$cur" ] && echo "$line" >> "$cur.b64"
+				;;
+		esac
+	done < /etc/portal-images.b64
+	for b in /www/portal/*.b64; do
+		[ -e "$b" ] || continue
+		base64 -d "$b" > "${b%.b64}" 2>/dev/null
+		rm -f "$b"
+	done
+	rm -f /etc/portal-images.b64
+fi
+
+# ---------- 访客网络：网桥 / 接口 / DHCP ----------
+if ! uci -q get "network.${GUEST_IF}_bridge" >/dev/null; then
+	uci set "network.${GUEST_IF}_bridge=device"
+	uci set "network.${GUEST_IF}_bridge.name=${GUEST_BR}"
+	uci set "network.${GUEST_IF}_bridge.type=bridge"
+fi
+
+if uci -q get "network.${GUEST_IF}" >/dev/null; then
+	uci set "network.${GUEST_IF}.ipaddr=${GUEST_IP}"
+	uci set "network.${GUEST_IF}.netmask=${GUEST_MASK}"
+	uci set "network.${GUEST_IF}.device=${GUEST_BR}"
+	uci set "network.${GUEST_IF}.force=1"
+else
+	uci set "network.${GUEST_IF}=interface"
+	uci set "network.${GUEST_IF}.proto=static"
+	uci set "network.${GUEST_IF}.ipaddr=${GUEST_IP}"
+	uci set "network.${GUEST_IF}.netmask=${GUEST_MASK}"
+	uci set "network.${GUEST_IF}.device=${GUEST_BR}"
+	uci set "network.${GUEST_IF}.force=1"
+fi
+
+if ! uci -q get "dhcp.${GUEST_IF}" >/dev/null; then
+	uci set "dhcp.${GUEST_IF}=dhcp"
+	uci set "dhcp.${GUEST_IF}.interface=${GUEST_IF}"
+	uci set "dhcp.${GUEST_IF}.start=100"
+	uci set "dhcp.${GUEST_IF}.limit=150"
+	uci set "dhcp.${GUEST_IF}.leasetime=12h"
+	uci set "dhcp.${GUEST_IF}.dhcpv4=server"
+	uci set "dhcp.${GUEST_IF}.dhcpv6=disabled"
+	uci set "dhcp.${GUEST_IF}.ra=disabled"
+	uci set "dhcp.${GUEST_IF}.force=1"
+fi
+
+# ---------- 访客防火墙区域与规则 ----------
+if ! uci -q get firewall.guestzone >/dev/null; then
+	uci set firewall.guestzone=zone
+	uci set firewall.guestzone.name=guest
+	uci set firewall.guestzone.network=guest
+	uci set firewall.guestzone.input=REJECT
+	uci set firewall.guestzone.output=ACCEPT
+	uci set firewall.guestzone.forward=REJECT
+fi
+
+if ! uci -q get firewall.guestfwd >/dev/null; then
+	uci set firewall.guestfwd=forwarding
+	uci set firewall.guestfwd.src=guest
+	uci set firewall.guestfwd.dest=wan
+fi
+
+# 访客 DHCP / DNS 放行、禁止访问主网、门户页 8000 放行、HomeProxy 放行
+for spec in \
+	"guestdhcp|Guest-DHCP|udp|67|ACCEPT" \
+	"guestdnsu|Guest-DNS-UDP|udp|53|ACCEPT" \
+	"guestdnst|Guest-DNS-TCP|tcp|53|ACCEPT" \
+	"guest_hp_tcp|Guest-HP-Redirect-TCP|tcp|5331|ACCEPT" ; do
+	name="${spec%%|*}"; rest="${spec#*|}"
+	rname="${rest%%|*}"; rest="${rest#*|}"
+	proto="${rest%%|*}"; rest="${rest#*|}"
+	port="${rest%%|*}"; target="${rest#*|}"
+	if ! uci -q get "firewall.$name" >/dev/null; then
+		uci set "firewall.$name=rule"
+		uci set "firewall.$name.name=$rname"
+		uci set "firewall.$name.src=guest"
+		uci set "firewall.$name.proto=$proto"
+		uci set "firewall.$name.dest_port=$port"
+		uci set "firewall.$name.target=$target"
+	fi
+done
+
+if ! uci -q get firewall.guestblocklan >/dev/null; then
+	uci set firewall.guestblocklan=rule
+	uci set firewall.guestblocklan.name=Guest-block-LAN
+	uci set firewall.guestblocklan.src=guest
+	uci set firewall.guestblocklan.dest=lan
+	uci set firewall.guestblocklan.target=REJECT
+fi
+
+if ! uci -q get firewall.guest_hp_udp >/dev/null; then
+	uci set firewall.guest_hp_udp=rule
+	uci set firewall.guest_hp_udp.name=Guest-HP-TProxy-UDP
+	uci set firewall.guest_hp_udp.src=guest
+	uci set firewall.guest_hp_udp.proto=udp
+	uci set firewall.guest_hp_udp.mark=0x65
+	uci set firewall.guest_hp_udp.target=ACCEPT
+fi
+
+# 门户页 8000 放行（已有同名规则则修正为标准写法）
+i=0; SKIP_PORTAL_RULE=0
+while [ "$i" -lt 200 ]; do
+	nm=$(uci -q get "firewall.@rule[$i].name")
+	[ -z "$nm" ] && break
+	if [ "$nm" = "Guest-Portal-HTTP" ]; then
+		uci set "firewall.@rule[$i].dest_port=8000"
+		uci set "firewall.@rule[$i].proto=tcp"
+		uci set "firewall.@rule[$i].src=guest"
+		uci set "firewall.@rule[$i].target=ACCEPT"
+		SKIP_PORTAL_RULE=1
+		break
+	fi
+	i=$((i+1))
+done
+if [ "$SKIP_PORTAL_RULE" = "0" ]; then
+	uci add firewall rule >/dev/null
+	uci set firewall.@rule[-1].name=Guest-Portal-HTTP
+	uci set firewall.@rule[-1].src=guest
+	uci set firewall.@rule[-1].proto=tcp
+	uci set firewall.@rule[-1].dest_port=8000
+	uci set firewall.@rule[-1].target=ACCEPT
+fi
+
+uci commit network
+uci commit dhcp
+uci commit firewall
+
+# ---------- 访客 WiFi（2.4G Guest / 5G Guest_5G，密码 88888888，隔离） ----------
+R24=""; R5=""
+for r in radio0 radio1 radio2; do
+	uci -q get "wireless.$r" >/dev/null || continue
+	band=$(uci -q get "wireless.$r.band")
+	hwmode=$(uci -q get "wireless.$r.hwmode")
+	if [ -z "$R24" ] && echo "$band$hwmode" | grep -qiE "2g|^11g|b/g"; then R24="$r"; continue; fi
+	if [ -z "$R5" ] && echo "$band$hwmode" | grep -qiE "5g|^11a"; then R5="$r"; continue; fi
+	[ -z "$R24" ] && R24="$r" && continue
+	[ -z "$R5" ] && R5="$r"
+done
+
+list_wifi() { uci show wireless 2>/dev/null | grep "=wifi-iface" | sed 's/=wifi-iface.*//; s/^wireless\.//'; }
+find_iface() {
+	for wsec in $(list_wifi); do
+		d=$(uci -q get "wireless.$wsec.device") || d=""
+		s=$(uci -q get "wireless.$wsec.ssid") || s=""
+		if [ "$d" = "$1" ] && [ "$s" = "$2" ]; then echo "$wsec"; return 0; fi
+	done
+	echo ""
+}
+
+attach_or_create() {
+	# $1=radio  $2=ssid  $3=section名
+	local idx
+	if uci -q get "wireless.$3" >/dev/null; then
+		uci set "wireless.$3.network=guest"
+		uci set "wireless.$3.isolate=1"
+		uci set "wireless.$3.key=$GUEST_KEY"
+		return 0
+	fi
+	idx="$(find_iface "$1" "$2")"
+	if [ -n "$idx" ]; then
+		uci set "wireless.$idx.network=guest"
+		uci set "wireless.$idx.isolate=1"
+		uci set "wireless.$idx.key=$GUEST_KEY"
+		uci rename "wireless.$idx=$3" 2>/dev/null
+		return 0
+	fi
+	uci set "wireless.$3=wifi-iface"
+	uci set "wireless.$3.device=$1"
+	uci set "wireless.$3.network=guest"
+	uci set "wireless.$3.mode=ap"
+	uci set "wireless.$3.ssid=$2"
+	uci set "wireless.$3.encryption=psk2"
+	uci set "wireless.$3.key=$GUEST_KEY"
+	uci set "wireless.$3.isolate=1"
+}
+
+[ -n "$R24" ] && attach_or_create "$R24" "$GUEST_SSID24" guest24
+[ -n "$R5" ] && attach_or_create "$R5" "$GUEST_SSID5" guest5
+uci commit wireless
+
+# ---------- 启用门户服务 ----------
+/etc/init.d/guestportal enable 2>/dev/null
+# 清理内核中可能残留的旧门户链，避免 fw4 拒绝加载新规则
+for c in guest_portal_redirect guest_portal_mangle guest_portal_forward guest_portal_isolate; do
+	nft delete chain inet fw4 "$c" >/dev/null 2>&1
+done
+/etc/init.d/firewall restart >/dev/null 2>&1
+sleep 2
+/etc/init.d/guestportal restart >/dev/null 2>&1
+
+exit 0

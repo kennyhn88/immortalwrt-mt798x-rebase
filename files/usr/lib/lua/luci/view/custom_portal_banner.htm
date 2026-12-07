@@ -1,0 +1,110 @@
+<% if self.title and self.title ~= "" then %><div class="cbi-value-title"><%=pcdata(self.title)%></div><% end %>
+<% if self.description and self.description ~= "" then %><div class="cbi-value-description" style="color:#8a8f98;font-size:12.5px;margin:2px 0 10px"><%=pcdata(self.description)%></div><% end %>
+<% local v = self:cfgvalue(section) or "" %>
+<div class="cbi-value-field">
+  <input type="text" id="<%=cbid%>" name="<%=cbid%>" value="<%=pcdata(v)%>"
+         style="max-width:280px"
+         placeholder="留空则不显示；可填外部 URL，或用下方上传" />
+  <div id="<%=cbid%>_pvbox" class="cpBannerBox" style="display:none">
+    <ul style="list-style:none;padding:0;margin:6px 0;max-width:420px;display:flex;flex-direction:column;gap:8px">
+      <li style="display:flex;align-items:center;gap:10px;background:#f4f7fb;border:1px solid #e3e9f2;border-radius:10px;padding:8px 10px">
+        <img id="<%=cbid%>_pv" alt=""
+             style="width:72px;height:44px;object-fit:cover;border-radius:6px;background:#eef3fb;flex:none" />
+        <span style="flex:1;font-size:13px;color:#3a3f47;word-break:break-all">当前横幅图片（认证页顶部显示）</span>
+        <button type="button" id="<%=cbid%>_del" class="cpBannerDel" title="删除横幅图片（保存后生效）"
+                style="flex:none;appearance:none;-webkit-appearance:none;box-sizing:border-box;min-width:0;min-height:0;margin:0;border:0;background:#ff3b30;color:#fff;border-radius:50%;width:22px;height:22px;line-height:22px;cursor:pointer;font-size:14px;padding:0">&times;</button>
+      </li>
+    </ul>
+  </div>
+</div>
+<script>
+(function(){
+  var inp=document.getElementById("<%=cbid%>");
+  var pv=document.getElementById("<%=cbid%>_pv");
+  var box=document.getElementById("<%=cbid%>_pvbox");
+  var del=document.getElementById("<%=cbid%>_del");
+  if(!inp||!pv||!box||!del)return;
+  function src(x){
+    x=(x||"").replace(/^\s+|\s+$/g,"");
+    if(!x)return"";
+    if(x.indexOf("http")===0)return x;
+    if(x.indexOf("/www/portal/")===0)return"/portal"+x.substring(11);
+    if(x.indexOf("/portal/")===0)return x;
+    if(x.indexOf("/")===0)return"/portal"+x;
+    return"";
+  }
+  function up(){
+    var s=src(inp.value);
+    if(s){pv.src=s;box.style.display="block";}
+    else{box.style.display="none";}
+  }
+  pv.onerror=function(){box.style.display="none";};
+  inp.addEventListener("input",up);
+  inp.addEventListener("change",up);
+  // × 删除：清空文本框 + 清空控件已选路径 + 隐藏预览，保存后横幅即消失
+  del.addEventListener("click",function(){
+    inp.value="";
+    var w=document.getElementById("cbid.guestportal.portal._up_banner");
+    if(w){var h=w.querySelector('input[type="hidden"]');if(h)h.value="";}
+    box.style.display="none";
+  });
+  // 本固件 FileUpload 是"文件浏览器"组件，无常驻 file input：
+  // 1) 上传弹窗里的 file input 动态出现 → 文档级 change 委托捕获（本地文件用 objectURL 即时预览）
+  // 2) 从服务器目录挑选文件时，控件派发不冒泡的 cbi-fileupload-select → 轮询直挂监听
+  // 自动上传：与 ui.js handleUpload 同款接口（multipart → /cgi-bin/cgi-upload），
+  // 选完本地文件立即传到 /www/portal 并回填控件隐藏值，保存时即产生真实变更
+  function cgiUpload(f, cb){
+    var nm = Date.now() + "_" + f.name.replace(/[^\w.\-]+/g,"_");
+    var fd = new FormData();
+    fd.append("sessionid", (window.L && L.env && L.env.sessionid) || "");
+    fd.append("filename", "/www/portal/" + nm);
+    fd.append("filedata", f);
+    var x = new XMLHttpRequest();
+    x.open("POST", "/cgi-bin/cgi-upload", true);
+    x.onreadystatechange = function(){
+      if(x.readyState !== 4) return;
+      var ok = false;
+      try{ var j = JSON.parse(x.responseText); ok = !(j && j.failure); }catch(err){ ok = false; }
+      if(ok) cb(nm);
+      else alert("自动上传失败，请在弹窗中点击“上传文件”完成上传后再保存。");
+    };
+    x.send(fd);
+  }
+  document.addEventListener("change",function(e){
+    var t=e.target;
+    if(!t||t.type!=="file")return;
+    if(!t.closest('[id$="_up_banner"]'))return;
+    var f=t.files&&t.files[0];
+    if(f&&/^image\//.test(f.type)){
+      pv.src=URL.createObjectURL(f);
+      box.style.display="block";
+      cgiUpload(f,function(nm){
+        var w=document.getElementById("cbid.guestportal.portal._up_banner");
+        if(w){
+          var h=w.lastElementChild;
+          if(h&&h.tagName==="INPUT"&&h.type==="hidden")h.value="/www/portal/"+nm;
+          var b=w.querySelector("button.open-file-browser");
+          if(b)b.textContent=nm;
+        }
+        pv.src="/portal/"+nm;
+      });
+    }
+  },true);
+  (function hookWidget(tries){
+    var w=document.getElementById("cbid.guestportal.portal._up_banner");
+    if(w){
+      if(!w.getAttribute("data-hooked")){
+        w.setAttribute("data-hooked","1");
+        w.addEventListener("cbi-fileupload-select",function(ev){
+          var d=ev.detail||{},p=d.path||"";
+          if(p.indexOf("/www/portal/")===0){
+            pv.src=src(p);
+            box.style.display="block";
+          }
+        });
+      }
+    }else if((tries||0)<60){ setTimeout(function(){hookWidget((tries||0)+1);},300); }
+  })();
+  up();
+})();
+</script>
