@@ -68,6 +68,13 @@ function getRadioBand(devName) {
 	return '2.4G';
 }
 
+// 频段标签转字段后缀：'2.4G'->'2g'，'5G'->'5g'，'6G'->'6g'
+function bandSuffix(band) {
+	if (band === '5G') return '5g';
+	if (band === '6G') return '6g';
+	return '2g';
+}
+
 return view.extend({
 	initialValues: {},
 	initialShortcuts: [],
@@ -113,22 +120,28 @@ return view.extend({
 		// 核心判定：配置了局域网网关，且 WAN 口被停用或不存在，即确认处于旁路由模式
 		var isSideRouter = !!lanGw && isWanDisabled;
 
-		var ap = null;
+		// 按频段分别取各频段 AP 的 SSID/密码，2.4G 与 5G 分开显示
+		var wifiByBand = {};
+		var wifiBands = [];
 		if (this.hasWireless) {
 			var ifaces = uci.sections('wireless', 'wifi-iface') || [];
-			for (var i = 0; i < ifaces.length; i++) {
-				if (ifaces[i].mode === 'ap' || !ifaces[i].mode) {
-					ap = ifaces[i];
-					break;
+			ifaces.forEach(function(ifc) {
+				if (ifc.mode === 'ap' || !ifc.mode) {
+					var band = getRadioBand(ifc.device);
+					if (!wifiByBand[band]) {
+						wifiByBand[band] = { ssid: ifc.ssid || '', key: ifc.key || '' };
+						wifiBands.push(band);
+					}
 				}
-			}
+			});
 		}
+		// 固定按 2.4G、5G、6G 顺序排
+		var bandOrder = { '2.4G': 0, '5G': 1, '6G': 2 };
+		wifiBands.sort(function(a, b) { return (bandOrder[a] || 9) - (bandOrder[b] || 9); });
+		this.wifiBands = wifiBands;
+		this.wifiByBand = wifiByBand;
 
-		// 剥离现有频段后缀，确保输入框展示纯净的基准名称
-		var rawSsid = (ap && ap.ssid) || (this.hasWireless ? 'Kwrt' : '');
-		var baseSsid = rawSsid.replace(/_(2\.4G|5G|6G)$/i, '').trim();
-
-		return {
+		var sys = {
 			wan_proto: isSideRouter ? 'siderouter' : (uci.get('network', 'wan', 'proto') || 'dhcp'),
 			wan_pppoe_user: uci.get('network', 'wan', 'username') || '',
 			wan_pppoe_pass: uci.get('network', 'wan', 'password') || '',
@@ -141,10 +154,15 @@ return view.extend({
 			persistent_cookies: uci.get('luci', 'main', 'persistent_cookies') || '1',
 			landing_page: uci.get('luci', 'main', 'landing_page') || '',
 			autoupgrade_fm: uci.get('luci', 'main', 'autoupgrade_fm') || '0',
-			coremark: uci.get('wizard', 'default', 'coremark') || '0',
-			wifi_ssid: baseSsid || (this.hasWireless ? 'Kwrt' : ''),
-			wifi_key: (ap && ap.key) || ''
+			coremark: uci.get('wizard', 'default', 'coremark') || '0'
 		};
+		// 每个频段一个 SSID/密码字段
+		wifiBands.forEach(function(band) {
+			var suf = bandSuffix(band);
+			sys['wifi_ssid_' + suf] = wifiByBand[band].ssid || 'Kwrt';
+			sys['wifi_key_' + suf] = wifiByBand[band].key || '';
+		});
+		return sys;
 	},
 
 	render: function(data) {
@@ -221,12 +239,15 @@ return view.extend({
 			}
 		];
 
-		// 无线配置根据设备硬件动态追加
+		// 无线配置按频段分别显示（2.4G 与 5G 各一组 SSID/密码）
 		if (this.hasWireless) {
-			fields.push(
-				{ tab: 'wifisetup', type: form.Value, id: 'wifi_ssid', title: _('Wireless Network Name (SSID)'), placeholder: 'Kwrt' },
-				{ tab: 'wifisetup', type: form.Value, id: 'wifi_key', title: _('Wireless Password (Key)'), password: true, placeholder: _('Leave empty for open network or 8+ characters') }
-			);
+			(this.wifiBands || []).forEach(function(band) {
+				var suf = bandSuffix(band);
+				fields.push(
+					{ tab: 'wifisetup', type: form.Value, id: 'wifi_ssid_' + suf, title: _('Wireless Network Name (SSID)') + ' (' + band + ')', placeholder: 'Kwrt' },
+					{ tab: 'wifisetup', type: form.Value, id: 'wifi_key_' + suf, title: _('Wireless Password (Key)') + ' (' + band + ')', password: true, placeholder: _('Leave empty for open network or 8+ characters') }
+				);
+			});
 		}
 
 		var optMap = {};
@@ -243,7 +264,7 @@ return view.extend({
 			if (f.depends) Object.keys(f.depends).forEach(function(k) { opt.depends(k, f.depends[k]); });
 
 			// 为无线密码增加 8~64 位安全校验，防止 hostapd 崩溃
-			if (f.id === 'wifi_key') {
+			if (f.id.indexOf('wifi_key_') === 0) {
 				opt.validate = function(section_id, value) {
 					if (!value) return true;
 					if (value.length < 8 || value.length > 64) {
@@ -338,40 +359,44 @@ return view.extend({
 				return false;
 			}
 
-			// A. 无线配置直接写回 wireless（全频段适配：2.4G加_2.4G，5G加_5G，6G加_6G）
-			if (self.hasWireless && (has(changed, 'wifi_ssid') || has(changed, 'wifi_key'))) {
-				var rawInputSsid = (cur.wifi_ssid || '').trim();
-				var baseSsid = rawInputSsid.replace(/_(2\.4G|5G|6G)$/i, '').trim();
-				if (!baseSsid) baseSsid = rawInputSsid;
-
-				var ifaces = uci.sections('wireless', 'wifi-iface') || [];
-				ifaces.forEach(function(ifc) {
-					if (ifc.mode === 'ap' || !ifc.mode) {
-						var band = getRadioBand(ifc.device);
-						var autoSsid = baseSsid ? (baseSsid + '_' + band) : '';
-
-						if (has(changed, 'wifi_ssid') && autoSsid) {
-							uci.set('wireless', ifc['.name'], 'ssid', autoSsid);
-						}
-						if (has(changed, 'wifi_key')) {
-							if (cur.wifi_key) {
-								uci.set('wireless', ifc['.name'], 'key', cur.wifi_key);
-								var enc = ifc.encryption || uci.get('wireless', ifc['.name'], 'encryption') || '';
-								if (enc.indexOf('psk') === -1 && enc.indexOf('sae') === -1) {
-									uci.set('wireless', ifc['.name'], 'encryption', 'psk2');
-								}
-							} else {
-								safeUnset('wireless', ifc['.name'], 'key');
-								uci.set('wireless', ifc['.name'], 'encryption', 'none');
-							}
-						}
-						// 解除物理无线与接口禁用状态
-						if (ifc.device) {
-							safeUnset('wireless', ifc.device, 'disabled');
-						}
-						safeUnset('wireless', ifc['.name'], 'disabled');
-					}
+			// A. 无线配置按频段分别写回 wireless（2.4G 与 5G 各自的 SSID/密码）
+			if (self.hasWireless) {
+				var wifiChanged = false;
+				(self.wifiBands || []).forEach(function(band) {
+					var suf = bandSuffix(band);
+					if (has(changed, 'wifi_ssid_' + suf) || has(changed, 'wifi_key_' + suf)) wifiChanged = true;
 				});
+				if (wifiChanged) {
+					var ifaces = uci.sections('wireless', 'wifi-iface') || [];
+					ifaces.forEach(function(ifc) {
+						if (ifc.mode === 'ap' || !ifc.mode) {
+							var band = getRadioBand(ifc.device);
+							var suf = bandSuffix(band);
+							var newSsid = (cur['wifi_ssid_' + suf] || '').trim();
+							var newKey = cur['wifi_key_' + suf];
+							if (has(changed, 'wifi_ssid_' + suf) && newSsid) {
+								uci.set('wireless', ifc['.name'], 'ssid', newSsid);
+							}
+							if (has(changed, 'wifi_key_' + suf)) {
+								if (newKey) {
+									uci.set('wireless', ifc['.name'], 'key', newKey);
+									var enc = ifc.encryption || uci.get('wireless', ifc['.name'], 'encryption') || '';
+									if (enc.indexOf('psk') === -1 && enc.indexOf('sae') === -1) {
+										uci.set('wireless', ifc['.name'], 'encryption', 'psk2');
+									}
+								} else {
+									safeUnset('wireless', ifc['.name'], 'key');
+									uci.set('wireless', ifc['.name'], 'encryption', 'none');
+								}
+							}
+							// 解除物理无线与接口禁用状态
+							if (ifc.device) {
+								safeUnset('wireless', ifc.device, 'disabled');
+							}
+							safeUnset('wireless', ifc['.name'], 'disabled');
+						}
+					});
+				}
 			}
 
 			// B. WAN 模式与 PPPoE（单网卡判空保护 + LAN 防火墙动态伪装清理）
