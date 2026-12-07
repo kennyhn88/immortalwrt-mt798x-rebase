@@ -12,7 +12,7 @@ on:
       - "feeds.conf.default"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
