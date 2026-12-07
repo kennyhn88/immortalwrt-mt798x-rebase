@@ -137,19 +137,7 @@ const methods = {
 				break;
 			}
 
-			/* Route the check through the proxy's mixed port: the router's
-		   own traffic bypasses HomeProxy, so a direct wget only tests
-		   direct connectivity (Google is blocked directly in China)
-		   instead of the proxy. */
-		let mixed_port = '5330';
-		const fd = popen('uci get homeproxy.infra.mixed_port 2>/dev/null');
-		if (fd) {
-			let out = trim(fd.read('line'));
-			fd.close();
-			if (out)
-				mixed_port = out;
-		}
-		return { result: (system(sprintf('env http_proxy=http://127.0.0.1:%s https_proxy=http://127.0.0.1:%s /usr/bin/wget --spider -qT3 %s 2>"/dev/null"', mixed_port, mixed_port, url), 3100) === 0) };
+			return { result: (system(`/usr/bin/wget --spider -qT3 ${url} 2>"/dev/null"`, 3100) === 0) };
 		}
 	},
 
