@@ -218,3 +218,18 @@ sleep 2
 /etc/init.d/guestportal restart >/dev/null 2>&1
 
 exit 0
+
+# wizard init 权限修复 (run #25): /etc/init.d/wizard 在仓库里是 100644，
+# push-files 不保留可执行位，编出来的固件里它不可执行，wizard 服务
+# 从不运行，快捷键写不进 dnsmasq/nginx。开机时修好权限并启动服务。
+if [ -f /etc/init.d/wizard ]; then
+	chmod +x /etc/init.d/wizard
+	/etc/init.d/wizard enable >/dev/null 2>&1
+	/etc/init.d/wizard start >/dev/null 2>&1
+fi
+
+# OpenClash 内核版本显示修复 (run #25): small_flash_memory=1 时，
+# OpenClash 去 /tmp/etc/openclash/core/clash_meta 读版本，找不到就显示 --。
+# RAX3000M 是 eMMC 大闪存，内核在 /etc，强制设回 0，保证刷完就能显示版本。
+uci -q set openclash.config.small_flash_memory='0' 2>/dev/null
+uci -q commit openclash 2>/dev/null
