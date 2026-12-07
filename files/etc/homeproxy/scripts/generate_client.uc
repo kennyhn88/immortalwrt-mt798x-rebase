@@ -607,7 +607,7 @@ push(config.inbounds, {
 	listen_port: int(mixed_port),
 	udp_timeout: strToTime(udp_timeout),
 	sniff: true,
-	sniff_override_destination: strToBool(sniff_override),
+	sniff_override_destination: strToBool(sniff_override)
 });
 
 if (match(proxy_mode, /redirect/))
