@@ -1,0 +1,207 @@
+#!/bin/sh
+# OTA 在线更新 — RAX3000M ImmortalWrt
+# 从 GitHub Releases 检查 / 下载 / 刷入新固件
+# 仓库: kennyhn88/immortalwrt-mt798x-rebase
+#
+# 用法:
+#   ota-update check     检查有没有新版本 (输出 JSON)
+#   ota-update download  下载最新 .bin 并校验 SHA256 (输出 JSON)
+#   ota-update update    下载 + 校验 + 备份 + 刷机 + 重启 (输出 JSON 后执行)
+#   ota-update version   显示当前版本信息 (输出 JSON)
+#
+# 版本比较: 用固件 commit (/etc/openwrt_release 的 DISTRIB_REVISION)
+# 去比对最新 release tag 对应的 commit, 不用额外版本文件, 不会错。
+# p6 内核分区: 只有新固件的内核版本和当前 uname -r 不同时才重写,
+# 否则只刷 .bin (rootfs), 不动 p6。
+
+REPO="kennyhn88/immortalwrt-mt798x-rebase"
+API="https://api.github.com/repos/$REPO/releases/latest"
+DL_DIR="/mnt/mmcblk0p7"
+STATE_DIR="/tmp/ota"
+LOG="$STATE_DIR/ota.log"
+
+mkdir -p "$STATE_DIR" "$DL_DIR" 2>/dev/null
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
+
+# 当前固件 commit, 如 e30ea18 (去掉 r0- 前缀)
+current_commit() {
+	. /etc/openwrt_release 2>/dev/null
+	echo "$DISTRIB_REVISION" | sed 's/^r0-//'
+}
+
+# 当前内核版本, 如 6.12.118
+current_kernel() { uname -r; }
+
+# 取最新 release 的 JSON (缓存 60 秒, 避免短时间重复请求)
+latest_json() {
+	if [ -f "$STATE_DIR/latest.json" ]; then
+		age=$(( $(date +%s) - $(date -r "$STATE_DIR/latest.json" +%s 2>/dev/null || echo 0) ))
+		[ "$age" -lt 60 ] && { cat "$STATE_DIR/latest.json"; return 0; }
+	fi
+	curl -fsSL --max-time 20 "$API" -o "$STATE_DIR/latest.json" 2>/dev/null || return 1
+	cat "$STATE_DIR/latest.json"
+}
+
+# 从 JSON 里取值
+jf() { echo "$1" | jsonfilter -e "$2" 2>/dev/null; }
+
+# JSON 转义 (只处理最常见的引号和反斜杠)
+jesc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+cmd_version() {
+	local commit kernel
+	commit=$(current_commit)
+	kernel=$(current_kernel)
+	printf '{"current_commit":"%s","current_kernel":"%s"}\n' \
+		"$(jesc "$commit")" "$(jesc "$kernel")"
+}
+
+cmd_check() {
+	local json tag bin_url fit_url sha256 kernel_ver body
+	json=$(latest_json) || { echo '{"ok":false,"error":"无法连接 GitHub, 请检查网络或稍后再试"}'; return 0; }
+
+	tag=$(jf "$json" '@.tag_name')
+	[ -z "$tag" ] && { echo '{"ok":false,"error":"GitHub 返回异常 (可能触发了 API 限流, 请稍后再试)"}'; return 0; }
+
+	# .bin 下载地址 (assets 里以 .bin 结尾的)
+	bin_url=$(jf "$json" '@.assets[*].browser_download_url' | grep '\.bin$' | head -1)
+	# FIT 内核文件 (assets 里含 FIT 的)
+	fit_url=$(jf "$json" '@.assets[*].browser_download_url' | grep -i 'FIT' | head -1)
+	# release 正文里的 SHA256 (格式: SHA256: <64位>)
+	body=$(jf "$json" '@.body')
+	sha256=$(printf '%s' "$body" | grep -i 'SHA256' | grep -oE '[0-9a-f]{64}' | head -1)
+	# 内核版本: 先从 FIT 文件名取 (kernel-6.12.118-run31-FIT.bin), 没有就从正文取
+	kernel_ver=""
+	if [ -n "$fit_url" ]; then
+		kernel_ver=$(basename "$fit_url" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+	fi
+	[ -z "$kernel_ver" ] && kernel_ver=$(printf '%s' "$body" | grep -iE 'kernel[^0-9]*[0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+
+	# 最新 tag 对应的 commit (短 hash)
+	local cur_commit latest_commit update="false" reason=""
+	cur_commit=$(current_commit)
+	latest_commit=$(curl -fsSL --max-time 15 "https://api.github.com/repos/$REPO/git/ref/tags/$tag" 2>/dev/null | jsonfilter -e '@.object.sha' 2>/dev/null | cut -c1-7)
+
+	if [ -n "$latest_commit" ] && [ "$latest_commit" != "$cur_commit" ]; then
+		update="true"; reason="新版本 $tag 可用"
+	elif [ -z "$latest_commit" ]; then
+		reason="已是最新版本 (无法取到最新 commit, 按 tag 判断)"
+		# 取不到 commit 时退回到"认为已是最新", 避免误报; 用户可手动下载
+	else
+		reason="已是最新版本"
+	fi
+
+	# 内核是否会变 (决定要不要写 p6)
+	local kernel_changed="false"
+	if [ -n "$kernel_ver" ] && [ "$kernel_ver" != "$(current_kernel)" ]; then
+		kernel_changed="true"
+	fi
+
+	printf '{"ok":true,"update_available":%s,"reason":"%s","current_commit":"%s","current_kernel":"%s","latest_tag":"%s","latest_commit":"%s","latest_kernel":"%s","kernel_changed":%s,"bin_url":"%s","fit_url":"%s","sha256":"%s"}\n' \
+		"$update" "$(jesc "$reason")" "$(jesc "$cur_commit")" "$(jesc "$(current_kernel)")" \
+		"$(jesc "$tag")" "$(jesc "$latest_commit")" "$(jesc "$kernel_ver")" "$kernel_changed" \
+		"$(jesc "$bin_url")" "$(jesc "$fit_url")" "$(jesc "$sha256")"
+}
+
+cmd_download() {
+	local info tag bin_url fit_url sha256 kernel_changed bin_name bin_path fit_name fit_path
+	info=$(cmd_check)
+	echo "$info" | grep -q '"ok":true' || { echo "$info"; return 0; }
+
+	tag=$(echo "$info" | jsonfilter -e '@.latest_tag' 2>/dev/null)
+	bin_url=$(echo "$info" | jsonfilter -e '@.bin_url' 2>/dev/null)
+	fit_url=$(echo "$info" | jsonfilter -e '@.fit_url' 2>/dev/null)
+	sha256=$(echo "$info" | jsonfilter -e '@.sha256' 2>/dev/null)
+	kernel_changed=$(echo "$info" | jsonfilter -e '@.kernel_changed' 2>/dev/null)
+
+	[ -z "$bin_url" ] && { echo '{"ok":false,"error":"最新 release 里没有找到 .bin 文件"}'; return 0; }
+
+	bin_name=$(basename "$bin_url")
+	bin_path="$DL_DIR/$bin_name"
+
+	log "开始下载 $bin_name"
+	curl -fSL --max-time 600 "$bin_url" -o "$bin_path.tmp" 2>>"$LOG" || {
+		rm -f "$bin_path.tmp"
+		echo '{"ok":false,"error":"下载失败, 请检查网络或磁盘空间"}'; return 0;
+	}
+	mv "$bin_path.tmp" "$bin_path"
+	log "下载完成 $bin_path"
+
+	# 校验 SHA256
+	local actual verified="false" warn=""
+	actual=$(sha256sum "$bin_path" | cut -d' ' -f1)
+	if [ -n "$sha256" ]; then
+		if [ "$actual" = "$sha256" ]; then
+			verified="true"
+		else
+			rm -f "$bin_path"
+			printf '{"ok":false,"error":"SHA256 校验失败, 文件已删除 (实际 %s, 期望 %s)"}' "$actual" "$sha256"
+			return 0
+		fi
+	else
+		warn="release 正文里没有 SHA256, 未做校验 (实际 SHA256: $actual)"
+	fi
+
+	# 内核变了就顺便下载 FIT
+	local fit_done="false"
+	if [ "$kernel_changed" = "true" ] && [ -n "$fit_url" ]; then
+		fit_name=$(basename "$fit_url")
+		fit_path="$DL_DIR/$fit_name"
+		log "内核版本变化, 下载 FIT $fit_name"
+		curl -fSL --max-time 300 "$fit_url" -o "$fit_path.tmp" 2>>"$LOG" && mv "$fit_path.tmp" "$fit_path" && fit_done="true"
+	fi
+
+	printf '{"ok":true,"bin_path":"%s","bin_sha256":"%s","verified":%s,"fit_downloaded":%s,"warning":"%s"}\n' \
+		"$(jesc "$bin_path")" "$actual" "$verified" "$fit_done" "$(jesc "$warn")"
+}
+
+# 真正刷机: 下载 -> 校验 -> 需要时写 p6 -> 备份 -> sysupgrade -> 重启
+cmd_update() {
+	local info bin_path fit_path kernel_changed
+	log "OTA 更新开始"
+	info=$(cmd_download)
+	echo "$info" | grep -q '"ok":true' || { log "下载/校验失败: $info"; echo "$info"; return 0; }
+
+	bin_path=$(echo "$info" | jsonfilter -e '@.bin_path' 2>/dev/null)
+	kernel_changed=$(cmd_check | jsonfilter -e '@.kernel_changed' 2>/dev/null)
+
+	# 内核变了: 先把 FIT 写到 p6, 再刷 rootfs
+	if [ "$kernel_changed" = "true" ]; then
+		fit_path=$(ls "$DL_DIR"/*FIT*.bin 2>/dev/null | head -1)
+		if [ -n "$fit_path" ] && [ -f "$fit_path" ]; then
+			local fitsize
+			fitsize=$(stat -c%s "$fit_path" 2>/dev/null || echo 0)
+			if [ "$fitsize" -gt 1000000 ] && [ "$fitsize" -lt 33554432 ]; then
+				log "内核变化, 写 FIT 到 p6 ($fit_path, $fitsize 字节)"
+				dd if="$fit_path" of=/dev/mmcblk0p6 bs=1M conv=fsync 2>>"$LOG" || {
+					log "写 p6 失败, 取消更新"
+					echo '{"ok":false,"error":"写 p6 失败, 已取消更新"}'; return 0;
+				}
+				log "p6 写入完成"
+			else
+				log "FIT 文件大小异常 ($fitsize), 取消更新"
+				echo '{"ok":false,"error":"FIT 文件大小异常, 已取消更新"}'; return 0
+			fi
+		else
+			log "内核变了但没找到 FIT 文件, 取消更新 (避免内核/rootfs 不匹配)"
+			echo '{"ok":false,"error":"内核变了但没找到 FIT 文件, 已取消更新"}'; return 0
+		fi
+	fi
+
+	# 备份配置
+	log "备份配置"
+	sysupgrade -b "$DL_DIR/backup-$(date +%Y%m%d-%H%M).tar.gz" 2>>"$LOG"
+
+	log "开始刷机 $bin_path"
+	echo '{"ok":true,"msg":"开始刷机, 路由器即将重启"}'
+	sleep 1
+	sysupgrade -v "$bin_path" >>"$LOG" 2>&1
+}
+
+case "$1" in
+	check)    cmd_check ;;
+	download) cmd_download ;;
+	update)   cmd_update ;;
+	version)  cmd_version ;;
+	*) echo "用法: $0 {check|download|update|version}"; exit 1 ;;
+esac

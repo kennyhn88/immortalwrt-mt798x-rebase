@@ -1,0 +1,96 @@
+<%+header%>
+<h2 name="content"><%:在线更新%></h2>
+<p><%:从 GitHub Releases 检查并安装新固件。更新前会自动备份配置, 校验 SHA256。%><br/>
+<%:只有新固件的内核版本和当前不同时, 才会重写 p6 内核分区; 内核版本相同时只刷 rootfs, 不动 p6。%></p>
+
+<div class="cbi-section">
+	<h3><%:当前版本%></h3>
+	<table class="table">
+		<tr><td style="width:160px"><%:固件 commit%></td><td id="cur_commit">-</td></tr>
+		<tr><td><%:内核版本%></td><td id="cur_kernel">-</td></tr>
+	</table>
+</div>
+
+<div class="cbi-section">
+	<h3><%:最新版本%></h3>
+	<table class="table">
+		<tr><td style="width:160px"><%:Release%></td><td id="new_tag">-</td></tr>
+		<tr><td><%:内核版本%></td><td id="new_kernel">-</td></tr>
+		<tr><td><%:状态%></td><td id="status">-</td></tr>
+	</table>
+	<div style="margin:10px 0">
+		<input type="button" class="btn cbi-button cbi-button-apply" id="btn_check" value="<%:检查更新%>" />
+		<input type="button" class="btn cbi-button" id="btn_dl" value="<%:下载固件%>" disabled="disabled" />
+		<input type="button" class="btn cbi-button cbi-button-reset" id="btn_up" value="<%:更新并重启%>" disabled="disabled" />
+	</div>
+	<div id="msg" style="white-space:pre-wrap;word-break:break-all;color:#666"></div>
+</div>
+
+<script type="text/javascript">//<![CDATA[
+(function(){
+	var checkUrl = '<%=luci.dispatcher.build_url("admin","system","ota","check")%>';
+	var dlUrl    = '<%=luci.dispatcher.build_url("admin","system","ota","download")%>';
+	var upUrl    = '<%=luci.dispatcher.build_url("admin","system","ota","update")%>';
+	var msg = document.getElementById('msg');
+	var btnCheck = document.getElementById('btn_check');
+	var btnDl = document.getElementById('btn_dl');
+	var btnUp = document.getElementById('btn_up');
+	var latest = null;
+
+	function setMsg(t){ msg.textContent = t; }
+	function set(id, t){ var e = document.getElementById(id); if(e) e.textContent = t; }
+
+	function doCheck(){
+		btnCheck.disabled = true;
+		setMsg('正在检查…');
+		XHR.get(checkUrl, null, function(x, r){
+			btnCheck.disabled = false;
+			if(!r || !r.ok){ setMsg('检查失败: ' + (r && r.error ? r.error : '无响应')); return; }
+			latest = r;
+			set('cur_commit', r.current_commit || '-');
+			set('cur_kernel', r.current_kernel || '-');
+			set('new_tag', r.latest_tag || '-');
+			set('new_kernel', r.latest_kernel || '-');
+			set('status', r.reason || '-');
+			if(r.update_available){
+				setMsg('发现新版本 ' + r.latest_tag + '。\n' +
+					(r.kernel_changed ? '内核版本会变, 更新时会重写 p6。\n' : '内核版本不变, 只刷 rootfs, 不动 p6。\n') +
+					'点「下载固件」先下载并校验, 再点「更新并重启」。');
+				btnDl.disabled = false;
+			}else{
+				setMsg('已是最新版本。');
+				btnDl.disabled = true;
+				btnUp.disabled = true;
+			}
+		});
+	}
+
+	btnCheck.onclick = doCheck;
+
+	btnDl.onclick = function(){
+		btnDl.disabled = true;
+		setMsg('正在下载固件, 200MB 左右请稍等…');
+		XHR.get(dlUrl, null, function(x, r){
+			if(!r || !r.ok){ setMsg('下载失败: ' + (r && r.error ? r.error : '无响应')); btnDl.disabled = false; return; }
+			var t = '下载完成: ' + r.bin_path + '\nSHA256: ' + r.bin_sha256 + '\n校验: ' + (r.verified ? '通过' : '未校验');
+			if(r.warning) t += '\n注意: ' + r.warning;
+			if(r.fit_downloaded) t += '\nFIT 内核文件已下载 (内核会变)。';
+			setMsg(t + '\n确认无误后点「更新并重启」。');
+			btnUp.disabled = false;
+		});
+	};
+
+	btnUp.onclick = function(){
+		if(!confirm('确定要更新到 ' + (latest ? latest.latest_tag : '最新版') + ' 并重启吗? 更新前已备份配置。')) return;
+		btnUp.disabled = true;
+		setMsg('正在更新, 路由器即将重启, 请等待 2-3 分钟后重新打开页面。');
+		XHR.get(upUrl, null, function(x, r){
+			if(r && r.msg) setMsg(r.msg);
+		});
+	};
+
+	// 打开页面自动检查一次
+	doCheck();
+})();
+//]]></script>
+<%+footer%>

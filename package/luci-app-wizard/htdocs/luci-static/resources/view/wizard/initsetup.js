@@ -135,8 +135,9 @@ return view.extend({
 				}
 			});
 		}
-		// 固定按 2.4G、5G、6G 顺序排
-		var bandOrder = { '2.4G': 0, '5G': 1, '6G': 2 };
+		// 固定按 2.4G、5G、6G 顺序排 (注意: 0 在 JS 里是假值, 0||9 会变成 9,
+		// 所以顺序值从 1 开始, 不能用 0, 否则 2.4G 会排到最后)
+		var bandOrder = { '2.4G': 1, '5G': 2, '6G': 3 };
 		wifiBands.sort(function(a, b) { return (bandOrder[a] || 9) - (bandOrder[b] || 9); });
 		this.wifiBands = wifiBands;
 		this.wifiByBand = wifiByBand;

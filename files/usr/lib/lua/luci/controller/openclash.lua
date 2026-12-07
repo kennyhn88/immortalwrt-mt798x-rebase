@@ -7,7 +7,7 @@ function index()
 
 	local page
 
-	page = entry({"admin", "vpn", "openclash"}, alias("admin", "vpn", "openclash", "client"), _("OpenClash"), 50)
+	page = entry({"admin", "vpn", "openclash"}, alias("admin", "vpn", "openclash", "client"), _("OpenClash"), 5)
 	page.dependent = true
 	page.acl_depends = { "luci-app-openclash" }
 	entry({"admin", "vpn", "openclash", "client"},form("openclash/client"),_("Overviews"), 20).leaf = true
