@@ -117,7 +117,7 @@ jobs:
             luci-app-store luci-app-softethervpn luci-app-samba4 luci-app-cloudflared \
             luci-app-openlist2 luci-app-oaf luci-theme-vantage luci-theme-7dollar luci-nginx nginx-ssl xz-utils \
             php8 php8-cli wpad icu ppp ppp-mod-pppoe luci-proto-ppp \
-            luci-app-ipsec-vpnd strongswan strongswan-minimal strongswan-mod-xauth-generic \
+            luci-app-ipsec-server strongswan strongswan-minimal strongswan-mod-xauth-generic \
             strongswan-mod-kernel-libipsec kmod-ipsec kmod-ipsec4 kmod-ipsec6 \
             kmod-crypto-cbc kmod-crypto-echainiv kmod-ipt-ipsec; do
             grep -q "^CONFIG_PACKAGE_${p}=y$" .config || MISSING="$MISSING $p"
