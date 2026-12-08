@@ -194,44 +194,44 @@ jobs:
             ua3f-*.apk
           if-no-files-found: error
       - name: Generate release body
-              run: |
-                        set -e
-                                  BIN=$(ls bin/targets/mediatek/filogic/*cmcc_rax3000m-emmc*sysupgrade.bin | head -n 1)
-                                            BIN_NAME=$(basename "$BIN")
-                                                      BIN_SHA=$(sha256sum "$BIN" | awk '{print $1}')
-                                                                FIT=$(ls kernel-*-run${{ github.run_number }}-FIT.bin | head -n 1)
-                                                                          FIT_SHA=$(sha256sum "$FIT" | awk '{print $1}')
-                                                                                    KVER=$(echo "$FIT" | sed -E 's/kernel-([0-9]+\.[0-9]+\.[0-9]+)-run.*/\1/')
+        run: |
+          set -e
+          BIN=$(ls bin/targets/mediatek/filogic/*cmcc_rax3000m-emmc*sysupgrade.bin | head -n 1)
+          BIN_NAME=$(basename "$BIN")
+          BIN_SHA=$(sha256sum "$BIN" | awk '{print $1}')
+          FIT=$(ls kernel-*-run${{ github.run_number }}-FIT.bin | head -n 1)
+          FIT_SHA=$(sha256sum "$FIT" | awk '{print $1}')
+          KVER=$(echo "$FIT" | sed -E 's/kernel-([0-9]+\.[0-9]+\.[0-9]+)-run.*/\1/')
           {
-                      echo "## 刷机命令 (SSH 到路由器执行, 先备份配置!)"
-                                  echo ""
-                                              echo "### 刷固件 (.bin)"
-                                                          echo '```sh'
-                                                                      echo "cd /mnt/mmcblk0p7"
-                                                                                  echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/rax3000m-run${{ github.run_number }}/$BIN_NAME"
-                                                                                              echo "sha256sum $BIN_NAME"
-                                                                                                          echo "# SHA256 应为: $BIN_SHA"
-                                                                                                                      echo "sysupgrade -v $BIN_NAME"
+            echo "## 刷机命令 (SSH 到路由器执行, 先备份配置!)"
+            echo ""
+            echo "### 刷固件 (.bin)"
+            echo '```sh'
+            echo "cd /mnt/mmcblk0p7"
+            echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/rax3000m-run${{ github.run_number }}/$BIN_NAME"
+            echo "sha256sum $BIN_NAME"
+            echo "# SHA256 应为: $BIN_SHA"
+            echo "sysupgrade -v $BIN_NAME"
             echo '```'
-                        echo ""
-                                    echo "### 刷内核 FIT (仅当内核版本变化时才需要, 否则只刷 .bin)"
-                                                echo '```sh'
-                                                            echo "cd /mnt/mmcblk0p7"
-                                                                        echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/rax3000m-run${{ github.run_number }}/$FIT"
-                                                                                    echo "sha256sum $FIT"
-                                                                                                echo "# SHA256 应为: $FIT_SHA"
-                                                                                                            echo "dd if=$FIT of=/dev/mmcblk0p6 bs=1M conv=fsync"
-                                                                                                                        echo '```'
-                                                                                                                                    echo ""
-                                                                                                                                                echo "内核版本: $KVER"
-                                                                                                                                                          } > release-body.md
-                                                                                                                                                                    cat release-body.md
-                                                                                                                                                                    - name: Publish firmware to Releases
+            echo ""
+            echo "### 刷内核 FIT (仅当内核版本变化时才需要, 否则只刷 .bin)"
+            echo '```sh'
+            echo "cd /mnt/mmcblk0p7"
+            echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/rax3000m-run${{ github.run_number }}/$FIT"
+            echo "sha256sum $FIT"
+            echo "# SHA256 应为: $FIT_SHA"
+            echo "dd if=$FIT of=/dev/mmcblk0p6 bs=1M conv=fsync"
+            echo '```'
+            echo ""
+            echo "内核版本: $KVER"
+          } > release-body.md
+          cat release-body.md
+      - name: Publish firmware to Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: rax3000m-run${{ github.run_number }}
           name: RAX3000M Firmware Run #${{ github.run_number }}
-                    body_path: release-body.md
+          body_path: release-body.md
           files: |
             bin/targets/mediatek/filogic/*cmcc_rax3000m-emmc*sysupgrade.bin*
             bin/targets/mediatek/filogic/build.config
