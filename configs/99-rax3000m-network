@@ -10,19 +10,27 @@ uci -q set dhcp.lan.limit='150'
 uci -q commit network
 uci -q commit dhcp
 
-# WiFi: SSID Rax3000m, no password, all bands on.
-# Loop over every radio/iface instead of hardcoding radio0/radio1,
-# because the MTK wifi driver may name them differently.
-[ -e /etc/config/wireless ] || /sbin/wifi config
-for radio in $(uci show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.]*\)=wifi-device/\1/p"); do
-	uci set wireless."$radio".disabled='0'
-done
-for iface in $(uci show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.]*\)=wifi-iface/\1/p"); do
-	uci set wireless."$iface".ssid='Rax3000m'
-	uci set wireless."$iface".encryption='none'
-	uci -q delete wireless."$iface".key
-done
-uci commit wireless
+# WiFi: SSID Rax3000m, no password, all bands on — ONLY on a fresh install.
+# This uci-defaults script runs on first boot after EVERY flash, and
+# sysupgrade preserves /etc/config/wireless. The old code forced
+# encryption='none' + deleted the key on every flash, which wiped the
+# WiFi password on #34 and #44 (channel survived because this loop never
+# touches channel — exactly the symptom Kenny reported). On a fresh
+# install /etc/config/wireless does not exist in the image, so generate
+# it and apply the defaults; on an upgrade the file already exists with
+# the user's SSID/password — leave it completely alone.
+if [ ! -e /etc/config/wireless ]; then
+	/sbin/wifi config
+	for radio in $(uci show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.]*\)=wifi-device/\1/p"); do
+		uci set wireless."$radio".disabled='0'
+	done
+	for iface in $(uci show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.]*\)=wifi-iface/\1/p"); do
+		uci set wireless."$iface".ssid='Rax3000m'
+		uci set wireless."$iface".encryption='none'
+		uci -q delete wireless."$iface".key
+	done
+	uci commit wireless
+fi
 
 # Hostname: Rax3000m
 uci -q set system.@system[0].hostname='Rax3000m'
@@ -39,8 +47,17 @@ uci -q commit fstab
 uci -q set luci.main.mediaurlbase='/luci-static/vantage'
 uci -q commit luci
 
-# Root password: root (hash only, no plaintext in repo)
+# Root password: root — ONLY if no password is set yet (fresh install).
+# The image ships root with no password (root:::0:99999:7:::), so a fresh
+# install needs this to log in. But this uci-defaults script runs on first
+# boot after EVERY flash, and the old unconditional sed wiped any custom
+# root password on every upgrade (same class of bug as the WiFi password
+# loss on #34/#44). Only set it when the password field is empty or
+# locked (!/*); if a hash already exists, leave it alone.
 ROOT_HASH='$6$7a563f7e10b4a84f$BbfS1kfV1iBHu9EkmlJAa.S8sGiB4Xhz2ql5IvEnutchOxzS1oz9ZL7KXbaKyU/yAduNxR6cq2YK2DhoUHdaz1'
-sed -i "s|^root:[^:]*:|root:${ROOT_HASH}:|" /etc/shadow
+_cur_hash=$(sed -n 's/^root:\([^:]*\):.*/\1/p' /etc/shadow)
+if [ -z "$_cur_hash" ] || [ "$_cur_hash" = "!" ] || [ "$_cur_hash" = "*" ]; then
+	sed -i "s|^root:[^:]*:|root:${ROOT_HASH}:|" /etc/shadow
+fi
 
 exit 0

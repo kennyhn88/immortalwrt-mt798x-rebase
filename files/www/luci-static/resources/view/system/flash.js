@@ -597,7 +597,100 @@ return view.extend({
 		};
 
 
-		return m.render();
+		return m.render().then(L.bind(function(node) {
+			node.appendChild(this.renderOtaSection());
+			return node;
+		}, this));
+	},
+
+	/* 在线更新 (OTA) 状态区: 与 系统 > 在线更新 页的"最新版本"区相同,
+	   直接嵌在 备份与更新 页下方, 方便在同一个页面检查/下载/更新固件。
+	   调用的接口与在线更新页完全一致 (admin/system/ota/check/download/update)。 */
+	renderOtaSection() {
+		const checkUrl = L.url('admin', 'system', 'ota', 'check');
+		const dlUrl = L.url('admin', 'system', 'ota', 'download');
+		const upUrl = L.url('admin', 'system', 'ota', 'update');
+
+		const elTag = E('td', {}, '-');
+		const elKernel = E('td', {}, '-');
+		const elStatus = E('td', {}, '-');
+		const elMsg = E('div', { 'style': 'white-space:pre-wrap;word-break:break-all;color:#666' });
+		const btnCheck = E('input', { 'type': 'button', 'class': 'btn cbi-button cbi-button-apply', 'value': _('检查更新') });
+		const btnDl = E('input', { 'type': 'button', 'class': 'btn cbi-button', 'value': _('下载固件'), 'disabled': 'disabled' });
+		const btnUp = E('input', { 'type': 'button', 'class': 'btn cbi-button cbi-button-reset', 'value': _('更新并重启'), 'disabled': 'disabled' });
+
+		let latest = null;
+
+		function setMsg(t) { elMsg.textContent = t; }
+
+		function doCheck() {
+			btnCheck.disabled = true;
+			setMsg(_('正在检查…'));
+			fetch(checkUrl).then(function(res) { return res.json(); }).then(function(r) {
+				btnCheck.disabled = false;
+				if (!r || !r.ok) { setMsg(_('检查失败: ') + (r && r.error ? r.error : _('无响应'))); return; }
+				latest = r;
+				elTag.textContent = r.latest_tag || '-';
+				elKernel.textContent = r.latest_kernel || '-';
+				elStatus.textContent = r.reason || '-';
+				if (r.update_available) {
+					setMsg(_('发现新版本 ') + r.latest_tag + '。\n' +
+						(r.kernel_changed ? _('内核版本会变, 更新时会重写 p6。\n') : _('内核版本不变, 只刷 rootfs, 不动 p6。\n')) +
+						_('点「下载固件」先下载并校验, 再点「更新并重启」。'));
+					btnDl.disabled = false;
+				} else {
+					setMsg(_('已是最新版本。'));
+					btnDl.disabled = true;
+					btnUp.disabled = true;
+				}
+			}).catch(function(e) {
+				btnCheck.disabled = false;
+				setMsg(_('检查失败: ') + e.message);
+			});
+		}
+
+		btnCheck.addEventListener('click', doCheck);
+
+		btnDl.addEventListener('click', function() {
+			btnDl.disabled = true;
+			setMsg(_('正在下载固件, 200MB 左右请稍等…'));
+			fetch(dlUrl).then(function(res) { return res.json(); }).then(function(r) {
+				if (!r || !r.ok) { setMsg(_('下载失败: ') + (r && r.error ? r.error : _('无响应'))); btnDl.disabled = false; return; }
+				let t = _('下载完成: ') + r.bin_path + '\nSHA256: ' + r.bin_sha256 + '\n' + _('校验: ') + (r.verified ? _('通过') : _('未校验'));
+				if (r.warning) t += '\n' + _('注意: ') + r.warning;
+				if (r.fit_downloaded) t += '\n' + _('FIT 内核文件已下载 (内核会变)。');
+				setMsg(t + '\n' + _('确认无误后点「更新并重启」。'));
+				btnUp.disabled = false;
+			}).catch(function(e) {
+				setMsg(_('下载失败: ') + e.message);
+				btnDl.disabled = false;
+			});
+		});
+
+		btnUp.addEventListener('click', function() {
+			if (!confirm(_('确定要更新到 ') + (latest ? latest.latest_tag : _('最新版')) + _(' 并重启吗? 更新前已备份配置。'))) return;
+			btnUp.disabled = true;
+			setMsg(_('正在更新, 路由器即将重启, 请等待 2-3 分钟后重新打开页面。'));
+			fetch(upUrl).then(function(res) { return res.json(); }).then(function(r) {
+				if (r && r.msg) setMsg(r.msg);
+			}).catch(function(e) {
+				setMsg(_('更新请求已发出, 路由器即将重启。'));
+			});
+		});
+
+		// 打开页面自动检查一次 (与在线更新页一致)
+		doCheck();
+
+		return E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('最新版本')),
+			E('table', { 'class': 'table' }, [
+				E('tr', {}, [ E('td', { 'style': 'width:160px' }, _('Release')), elTag ]),
+				E('tr', {}, [ E('td', {}, _('内核版本')), elKernel ]),
+				E('tr', {}, [ E('td', {}, _('状态')), elStatus ])
+			]),
+			E('div', { 'style': 'margin:10px 0' }, [ btnCheck, ' ', btnDl, ' ', btnUp ]),
+			elMsg
+		]);
 	},
 
 	handleSaveApply: null,
