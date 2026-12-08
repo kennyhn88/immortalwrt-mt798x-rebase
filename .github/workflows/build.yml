@@ -160,7 +160,7 @@ jobs:
           mkdir -p fit-out
           tar -xOf "$BIN" sysupgrade-cmcc_rax3000m-emmc/kernel > fit-out/kernel-raw.bin
           KVER=$(strings fit-out/kernel-raw.bin | grep -m1 -oE 'Linux-[0-9]+\.[0-9]+\.[0-9]+' | sed 's/Linux-//')
-          if [ -z "$KVER"; then KVER="unknown"; fi
+          if [ -z "$KVER" ]; then KVER="unknown"; fi
           FIT="kernel-${KVER}-run${{ github.run_number }}-FIT.bin"
           cp fit-out/kernel-raw.bin "$FIT"
           ls -l "$FIT"
