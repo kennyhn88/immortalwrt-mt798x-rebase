@@ -3,6 +3,8 @@ name: Build ImmortalWrt MT798x RAX3000M
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * 6'  # Sunday 02:00 CST
   push:
     branches:
       - 25.12
@@ -149,6 +151,22 @@ jobs:
           set -o pipefail
           make -j"$(nproc)" V=s 2>&1 | tee build.log
 
+      - name: Extract kernel FIT for Release
+        run: |
+          set -e
+          BIN=$(ls bin/targets/mediatek/filogic/*cmcc_rax3000m-emmc*sysupgrade.bin | head -n 1)
+          echo "sysupgrade bin: $BIN"
+          tar -tvf "$BIN"
+          mkdir -p fit-out
+          tar -xOf "$BIN" sysupgrade-cmcc_rax3000m-emmc/kernel > fit-out/kernel-raw.bin
+          KVER=$(strings fit-out/kernel-raw.bin | grep -m1 -oE 'Linux-[0-9]+\.[0-9]+\.[0-9]+' | sed 's/Linux-//')
+          if [ -z "$KVER"; then KVER="unknown"; fi
+          FIT="kernel-${KVER}-run${{ github.run_number }}-FIT.bin"
+          cp fit-out/kernel-raw.bin "$FIT"
+          ls -l "$FIT"
+          file "$FIT"
+          echo "FIT file: $FIT"
+
       - name: Save compiler cache
         if: ${{ always() && steps.cache-ccache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
@@ -170,6 +188,7 @@ jobs:
           name: immortalwrt-25.12-mt798x-rax3000m
           path: |
             bin/targets/mediatek/filogic/build.config
+            kernel-*-run${{ github.run_number }}-FIT.bin
             bin/targets/mediatek/filogic/*cmcc_rax3000m-emmc*sysupgrade.bin*
             bin/packages/aarch64_cortex-a53/base/luci-app-openclash-*.apk
             ua3f-*.apk
@@ -182,4 +201,5 @@ jobs:
           files: |
             bin/targets/mediatek/filogic/*cmcc_rax3000m-emmc*sysupgrade.bin*
             bin/targets/mediatek/filogic/build.config
+            kernel-*-run${{ github.run_number }}-FIT.bin
             ---
