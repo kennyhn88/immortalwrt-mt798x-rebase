@@ -1,6 +1,6 @@
 # Put your custom commands here that should be executed once
 # the system init finished. By default this file does nothing.
 
-mount -o remount,size=1024M /tmp  # enlarge tmpfs for LuCI large firmware upload
+mount -o remount,size=700M /tmp  # enlarge tmpfs for LuCI large firmware upload (700M, was 1024M — 1024M exceeded 512M RAM and caused OOM reboot on 200M upload)
 
 exit 0
