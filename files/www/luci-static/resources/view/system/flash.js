@@ -614,6 +614,8 @@ return view.extend({
 		const elTag = E('td', {}, '-');
 		const elKernel = E('td', {}, '-');
 		const elStatus = E('td', {}, '-');
+		const elKernelCmd = E('td', { 'style': 'font-family:monospace;word-break:break-all' }, '-');
+		const rowKernelCmd = E('tr', { 'style': 'display:none' }, [ E('td', {}, _('更新内核 (SSH)')), elKernelCmd ]);
 		const elMsg = E('div', { 'style': 'white-space:pre-wrap;word-break:break-all;color:#666' });
 		/* 一个按钮三态: 检查更新 -> 下载固件 -> 更新并重启, 永远显示下一步操作 */
 		const btnAction = E('input', { 'type': 'button', 'class': 'btn cbi-button cbi-button-apply', 'value': _('检查更新') });
@@ -648,6 +650,13 @@ return view.extend({
 				elTag.textContent = r.latest_tag || '-';
 				elKernel.textContent = r.latest_kernel || '-';
 				elStatus.textContent = r.reason || '-';
+				if (r.kernel_changed && r.fit_url) {
+					var fitName = r.fit_url.split('/').pop();
+					elKernelCmd.textContent = 'cd /tmp && curl -fSL -O ' + r.fit_url + ' && dd if=' + fitName + ' of=/dev/mmcblk0p6 bs=1M conv=fsync';
+					rowKernelCmd.style.display = '';
+				} else {
+					rowKernelCmd.style.display = 'none';
+				}
 				if (r.update_available) {
 					setMsg(_('发现新版本 ') + r.latest_tag + '。\n' +
 						(r.kernel_changed ? _('内核版本会变, 更新时会重写 p6。\n') : _('内核版本不变, 只刷 rootfs, 不动 p6。\n')) +
@@ -760,6 +769,7 @@ return view.extend({
 			E('table', { 'class': 'table' }, [
 				E('tr', {}, [ E('td', { 'style': 'width:160px' }, _('Release')), elTag ]),
 				E('tr', {}, [ E('td', {}, _('内核版本')), elKernel ]),
+				rowKernelCmd,
 				E('tr', {}, [ E('td', {}, _('状态')), elStatus ])
 			]),
 			E('div', { 'style': 'margin:10px 0' }, [ btnAction ]),

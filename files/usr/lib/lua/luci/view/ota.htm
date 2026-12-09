@@ -16,6 +16,7 @@
 	<table class="table">
 		<tr><td style="width:160px"><%:Release%></td><td id="new_tag">-</td></tr>
 		<tr><td><%:内核版本%></td><td id="new_kernel">-</td></tr>
+		<tr id="row_kernel_cmd" style="display:none"><td><%:更新内核 (SSH)%></td><td id="kernel_cmd" style="font-family:monospace;word-break:break-all">-</td></tr>
 		<tr><td><%:状态%></td><td id="status">-</td></tr>
 	</table>
 	<div style="margin:10px 0">
@@ -69,6 +70,13 @@
 			set('cur_kernel', r.current_kernel || '-');
 			set('new_tag', r.latest_tag || '-');
 			set('new_kernel', r.latest_kernel || '-');
+			if(r.kernel_changed && r.fit_url){
+				var fitName = r.fit_url.split('/').pop();
+				set('kernel_cmd', 'cd /tmp && curl -fSL -O ' + r.fit_url + ' && dd if=' + fitName + ' of=/dev/mmcblk0p6 bs=1M conv=fsync');
+				document.getElementById('row_kernel_cmd').style.display = '';
+			}else{
+				document.getElementById('row_kernel_cmd').style.display = 'none';
+			}
 			set('status', r.reason || '-');
 			if(r.update_available){
 				setMsg('发现新版本 ' + r.latest_tag + '。\n' +
