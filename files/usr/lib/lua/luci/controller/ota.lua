@@ -1,7 +1,10 @@
 module("luci.controller.ota", package.seeall)
 
 function index()
-	entry({"admin", "system", "ota"}, template("ota"), _("在线更新"), 60)
+	-- 在线更新没有独立菜单: 功能只在"备份与更新"页里用 (flash.js 嵌的 OTA 区),
+	-- 所以这里不注册 template 页面, 只留 check/download/status/update 四个接口。
+	-- dispatcher 按路径解析, 中间 ota 节点由子项自动创建 (satisfied), 接口照常可用;
+	-- 菜单 (ui.menu.getChildren) 只显示有 title 的节点, ota 没 title 就不会出现在侧栏里。
 	entry({"admin", "system", "ota", "check"}, call("action_check")).leaf = true
 	entry({"admin", "system", "ota", "download"}, call("action_download")).leaf = true
 	entry({"admin", "system", "ota", "status"}, call("action_status")).leaf = true
