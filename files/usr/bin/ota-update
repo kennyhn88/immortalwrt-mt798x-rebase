@@ -16,11 +16,17 @@
 
 REPO="kennyhn88/immortalwrt-mt798x-rebase"
 API="https://api.github.com/repos/$REPO/releases/latest"
-DL_DIR="/mnt/mmcblk0p7"
+# 固件/FIT 下载到 /tmp: sysupgrade 本来就会把非 /tmp 的固件复制到
+# /tmp/sysupgrade.img 再刷, 下到 p7 等于多此一举, 还留 200MB 垃圾在 p7 上。
+# 下到 /tmp 后刷完重启就自动没了, 不用清理。下载时占 200MB 内存,
+# 是 curl 直下 (没有 nginx 那层缓冲), 不是 LuCI 上传那种 400MB。
+DL_DIR="/tmp"
+# 配置备份留在 p7 (持久保存, 重启后还在, 出问题能手动恢复)
+BACKUP_DIR="/mnt/mmcblk0p7"
 STATE_DIR="/tmp/ota"
 LOG="$STATE_DIR/ota.log"
 
-mkdir -p "$STATE_DIR" "$DL_DIR" 2>/dev/null
+mkdir -p "$STATE_DIR" "$DL_DIR" "$BACKUP_DIR" 2>/dev/null
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 
 # 当前固件 commit, 如 e30ea18 (去掉 r0- 前缀)
@@ -200,7 +206,7 @@ cmd_update() {
 	[ "$skip_orig" = "1" ] && backup_args="$backup_args -u"
 	[ "$backup_pkgs" = "1" ] && backup_args="$backup_args -k"
 	log "备份配置"
-	sysupgrade $backup_args -b "$DL_DIR/backup-$(date +%Y%m%d-%H%M).tar.gz" 2>>"$LOG"
+	sysupgrade $backup_args -b "$BACKUP_DIR/backup-$(date +%Y%m%d-%H%M).tar.gz" 2>>"$LOG"
 
 	log "开始刷机 $bin_path (keep=$keep skip_orig=$skip_orig backup_pkgs=$backup_pkgs)"
 	echo '{"ok":true,"msg":"开始刷机, 路由器即将重启"}'
