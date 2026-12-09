@@ -229,7 +229,7 @@ jobs:
             echo "### 刷固件 (.bin)"
             echo '```sh'
             echo "cd /tmp"
-            echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/${{ steps.rel-tag.outputs.tag }}/$BIN_NAME"
+            echo "curl -fSL -O https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/${{ steps.rel-tag.outputs.tag }}/$BIN_NAME"
             echo "sha256sum $BIN_NAME"
             echo "# SHA256 应为: $BIN_SHA"
             echo "sysupgrade -v $BIN_NAME"
@@ -238,7 +238,7 @@ jobs:
             echo "### 刷内核 FIT (仅当内核版本变化时才需要, 否则只刷 .bin)"
             echo '```sh'
             echo "cd /tmp"
-            echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/${{ steps.rel-tag.outputs.tag }}/$FIT"
+            echo "curl -fSL -O https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/${{ steps.rel-tag.outputs.tag }}/$FIT"
             echo "sha256sum $FIT"
             echo "# SHA256 应为: $FIT_SHA"
             echo "dd if=$FIT of=/dev/mmcblk0p6 bs=1M conv=fsync"
