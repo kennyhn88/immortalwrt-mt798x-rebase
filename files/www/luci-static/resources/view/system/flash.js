@@ -615,19 +615,34 @@ return view.extend({
 		const elKernel = E('td', {}, '-');
 		const elStatus = E('td', {}, '-');
 		const elMsg = E('div', { 'style': 'white-space:pre-wrap;word-break:break-all;color:#666' });
-		const btnCheck = E('input', { 'type': 'button', 'class': 'btn cbi-button cbi-button-apply', 'value': _('检查更新') });
-		const btnDl = E('input', { 'type': 'button', 'class': 'btn cbi-button', 'value': _('下载固件'), 'disabled': 'disabled' });
-		const btnUp = E('input', { 'type': 'button', 'class': 'btn cbi-button cbi-button-reset', 'value': _('更新并重启'), 'disabled': 'disabled' });
+		/* 一个按钮三态: 检查更新 -> 下载固件 -> 更新并重启, 永远显示下一步操作 */
+		const btnAction = E('input', { 'type': 'button', 'class': 'btn cbi-button cbi-button-apply', 'value': _('检查更新') });
 
 		let latest = null;
+		let dlInfo = null; /* 下载完成后的文件信息 (给确认弹窗用) */
+		let state = 'check'; /* check -> download -> update */
 
 		function setMsg(t) { elMsg.textContent = t; }
 
+		function setState(s) {
+			state = s;
+			if (s === 'check') {
+				btnAction.value = _('检查更新');
+				btnAction.className = 'btn cbi-button cbi-button-apply';
+			} else if (s === 'download') {
+				btnAction.value = _('下载固件');
+				btnAction.className = 'btn cbi-button';
+			} else if (s === 'update') {
+				btnAction.value = _('更新并重启');
+				btnAction.className = 'btn cbi-button cbi-button-reset';
+			}
+		}
+
 		function doCheck() {
-			btnCheck.disabled = true;
+			btnAction.disabled = true;
 			setMsg(_('正在检查…'));
 			fetch(checkUrl).then(function(res) { return res.json(); }).then(function(r) {
-				btnCheck.disabled = false;
+				btnAction.disabled = false;
 				if (!r || !r.ok) { setMsg(_('检查失败: ') + (r && r.error ? r.error : _('无响应'))); return; }
 				latest = r;
 				elTag.textContent = r.latest_tag || '-';
@@ -636,46 +651,105 @@ return view.extend({
 				if (r.update_available) {
 					setMsg(_('发现新版本 ') + r.latest_tag + '。\n' +
 						(r.kernel_changed ? _('内核版本会变, 更新时会重写 p6。\n') : _('内核版本不变, 只刷 rootfs, 不动 p6。\n')) +
-						_('点「下载固件」先下载并校验, 再点「更新并重启」。'));
-					btnDl.disabled = false;
+						_('点「下载固件」下载并校验。'));
+					setState('download');
 				} else {
 					setMsg(_('已是最新版本。'));
-					btnDl.disabled = true;
-					btnUp.disabled = true;
+					setState('check');
 				}
 			}).catch(function(e) {
-				btnCheck.disabled = false;
+				btnAction.disabled = false;
 				setMsg(_('检查失败: ') + e.message);
 			});
 		}
 
-		btnCheck.addEventListener('click', doCheck);
-
-		btnDl.addEventListener('click', function() {
-			btnDl.disabled = true;
+		function doDownload() {
+			btnAction.disabled = true;
 			setMsg(_('正在下载固件, 200MB 左右请稍等…'));
 			fetch(dlUrl).then(function(res) { return res.json(); }).then(function(r) {
-				if (!r || !r.ok) { setMsg(_('下载失败: ') + (r && r.error ? r.error : _('无响应'))); btnDl.disabled = false; return; }
+				if (!r || !r.ok) { setMsg(_('下载失败: ') + (r && r.error ? r.error : _('无响应'))); btnAction.disabled = false; return; }
+				dlInfo = r;
 				let t = _('下载完成: ') + r.bin_path + '\nSHA256: ' + r.bin_sha256 + '\n' + _('校验: ') + (r.verified ? _('通过') : _('未校验'));
 				if (r.warning) t += '\n' + _('注意: ') + r.warning;
 				if (r.fit_downloaded) t += '\n' + _('FIT 内核文件已下载 (内核会变)。');
 				setMsg(t + '\n' + _('确认无误后点「更新并重启」。'));
-				btnUp.disabled = false;
+				btnAction.disabled = false;
+				setState('update');
 			}).catch(function(e) {
 				setMsg(_('下载失败: ') + e.message);
-				btnDl.disabled = false;
+				btnAction.disabled = false;
 			});
-		});
+		}
 
-		btnUp.addEventListener('click', function() {
-			if (!confirm(_('确定要更新到 ') + (latest ? latest.latest_tag : _('最新版')) + _(' 并重启吗? 更新前已备份配置。'))) return;
-			btnUp.disabled = true;
+		/* 更新确认弹窗: 和 LuCI 刷写固件的 "Flash image?" 弹窗一样,
+		   显示文件大小/MD5/SHA256 和三个选项, 点"继续"才真正更新 */
+		function showUpdateConfirm() {
+			const opts = {
+				keep: [ E('input', { type: 'checkbox' }), true ],
+				skip_orig: [ E('input', { type: 'checkbox' }), false ],
+				backup_pkgs: [ E('input', { type: 'checkbox' }), true ]
+			};
+			const body = [];
+			body.push(E('p', _('固件文件已下载。下面是固件文件的校验和及大小, 将它们与原始文件进行比较以确保数据完整。确认无误后, 点击"继续"开始刷入新固件。')));
+			body.push(E('ul', {}, [
+				(dlInfo && dlInfo.bin_size) ? E('li', {}, '%s: %1024.2mB'.format(_('大小'), dlInfo.bin_size)) : '',
+				(dlInfo && dlInfo.bin_md5) ? E('li', {}, '%s: %s'.format(_('MD5'), dlInfo.bin_md5)) : '',
+				(dlInfo && dlInfo.bin_sha256) ? E('li', {}, '%s: %s'.format(_('SHA256'), dlInfo.bin_sha256)) : ''
+			]));
+			body.push(E('p', {}, E('label', { 'class': 'btn' }, [
+				opts.keep[0], ' ', _('保留设置并继续使用当前配置')
+			])));
+			opts.keep[0].checked = true;
+			body.push(E('p', {}, E('label', { 'class': 'btn' }, [
+				opts.skip_orig[0], ' ', _('不备份与 /rom 目录下文件相同的文件')
+			])));
+			body.push(E('p', {}, E('label', { 'class': 'btn' }, [
+				opts.backup_pkgs[0], ' ', _('将当前安装的包列表备份在 /etc/backup/installed_packages.txt')
+			])));
+			opts.backup_pkgs[0].checked = true;
+			opts.keep[0].addEventListener('change', function(ev) {
+				opts.skip_orig[0].disabled = !ev.target.checked;
+				opts.backup_pkgs[0].disabled = !ev.target.checked;
+				if (ev.target.checked == false) {
+					opts.skip_orig[0].checked = false;
+					opts.backup_pkgs[0].checked = false;
+				}
+			});
+			body.push(E('div', { 'class': 'right' }, [
+				E('button', {
+					'class': 'btn',
+					'click': ui.hideModal
+				}, [ _('取消') ]), ' ',
+				E('button', {
+					'class': 'btn cbi-button-action important',
+					'click': function() {
+						ui.hideModal();
+						doUpdate(
+							opts.keep[0].checked ? '1' : '0',
+							opts.skip_orig[0].checked ? '1' : '0',
+							opts.backup_pkgs[0].checked ? '1' : '0'
+						);
+					}
+				}, [ _('继续') ])
+			]));
+			ui.showModal(_('刷写固件?'), body);
+		}
+
+		function doUpdate(keep, skip_orig, backup_pkgs) {
+			btnAction.disabled = true;
 			setMsg(_('正在更新, 路由器即将重启, 请等待 2-3 分钟后重新打开页面。'));
-			fetch(upUrl).then(function(res) { return res.json(); }).then(function(r) {
+			const q = '?keep=' + (keep || '1') + '&skip_orig=' + (skip_orig || '0') + '&backup_pkgs=' + (backup_pkgs || '1');
+			fetch(upUrl + q).then(function(res) { return res.json(); }).then(function(r) {
 				if (r && r.msg) setMsg(r.msg);
 			}).catch(function(e) {
 				setMsg(_('更新请求已发出, 路由器即将重启。'));
 			});
+		}
+
+		btnAction.addEventListener('click', function() {
+			if (state === 'check') doCheck();
+			else if (state === 'download') doDownload();
+			else if (state === 'update') showUpdateConfirm();
 		});
 
 		// 打开页面自动检查一次 (与在线更新页一致)
@@ -688,7 +762,7 @@ return view.extend({
 				E('tr', {}, [ E('td', {}, _('内核版本')), elKernel ]),
 				E('tr', {}, [ E('td', {}, _('状态')), elStatus ])
 			]),
-			E('div', { 'style': 'margin:10px 0' }, [ btnCheck, ' ', btnDl, ' ', btnUp ]),
+			E('div', { 'style': 'margin:10px 0' }, [ btnAction ]),
 			elMsg
 		]);
 	},

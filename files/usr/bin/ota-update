@@ -151,12 +151,19 @@ cmd_download() {
 		curl -fSL --max-time 300 "$fit_url" -o "$fit_path.tmp" 2>>"$LOG" && mv "$fit_path.tmp" "$fit_path" && fit_done="true"
 	fi
 
-	printf '{"ok":true,"bin_path":"%s","bin_sha256":"%s","verified":%s,"fit_downloaded":%s,"warning":"%s"}\n' \
-		"$(jesc "$bin_path")" "$actual" "$verified" "$fit_done" "$(jesc "$warn")"
+	# 大小和 MD5 (给更新确认弹窗用, 和 LuCI 刷写固件弹窗显示的一致)
+	local bin_size bin_md5
+	bin_size=$(stat -c%s "$bin_path" 2>/dev/null || echo 0)
+	bin_md5=$(md5sum "$bin_path" 2>/dev/null | cut -d' ' -f1)
+
+	printf '{"ok":true,"bin_path":"%s","bin_sha256":"%s","bin_size":%s,"bin_md5":"%s","verified":%s,"fit_downloaded":%s,"warning":"%s"}\n' \
+		"$(jesc "$bin_path")" "$actual" "$bin_size" "$bin_md5" "$verified" "$fit_done" "$(jesc "$warn")"
 }
 
 # 真正刷机: 下载 -> 校验 -> 需要时写 p6 -> 备份 -> sysupgrade -> 重启
+# 参数: $1=keep(1 保留配置, 0 清空), $2=skip_orig(1 跳过 /rom 相同文件), $3=backup_pkgs(1 备份包列表)
 cmd_update() {
+	local keep="${1:-1}" skip_orig="${2:-0}" backup_pkgs="${3:-1}"
 	local info bin_path fit_path kernel_changed
 	log "OTA 更新开始"
 	info=$(cmd_download)
@@ -188,20 +195,27 @@ cmd_update() {
 		fi
 	fi
 
-	# 备份配置
+	# 备份配置 (p7 上多一份安全备份; -u 跳过 /rom 相同文件, -k 附带包列表)
+	local backup_args=""
+	[ "$skip_orig" = "1" ] && backup_args="$backup_args -u"
+	[ "$backup_pkgs" = "1" ] && backup_args="$backup_args -k"
 	log "备份配置"
-	sysupgrade -b "$DL_DIR/backup-$(date +%Y%m%d-%H%M).tar.gz" 2>>"$LOG"
+	sysupgrade $backup_args -b "$DL_DIR/backup-$(date +%Y%m%d-%H%M).tar.gz" 2>>"$LOG"
 
-	log "开始刷机 $bin_path"
+	log "开始刷机 $bin_path (keep=$keep skip_orig=$skip_orig backup_pkgs=$backup_pkgs)"
 	echo '{"ok":true,"msg":"开始刷机, 路由器即将重启"}'
 	sleep 1
-	sysupgrade -v "$bin_path" >>"$LOG" 2>&1
+	local flash_args="-v"
+	[ "$skip_orig" = "1" ] && flash_args="$flash_args -u"
+	[ "$backup_pkgs" = "1" ] && flash_args="$flash_args -k"
+	[ "$keep" = "0" ] && flash_args="$flash_args -n"
+	sysupgrade $flash_args "$bin_path" >>"$LOG" 2>&1
 }
 
 case "$1" in
 	check)    cmd_check ;;
 	download) cmd_download ;;
-	update)   cmd_update ;;
+	update)   cmd_update "$2" "$3" "$4" ;;
 	version)  cmd_version ;;
 	*) echo "用法: $0 {check|download|update|version}"; exit 1 ;;
 esac
