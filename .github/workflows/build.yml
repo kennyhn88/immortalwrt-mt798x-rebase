@@ -151,6 +151,22 @@ jobs:
           set -o pipefail
           make -j"$(nproc)" V=s 2>&1 | tee build.log
 
+      - name: Compute release tag
+        id: rel-tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
+          COUNT=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases?per_page=100" \
+            | grep -c "\"tag_name\": \"rax3000m-emmc-$DATE-" || true)
+          SEQ=$(printf "%02d" $((COUNT + 1)))
+          TAG="rax3000m-emmc-$DATE-$SEQ"
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "suffix=$DATE-$SEQ" >> $GITHUB_OUTPUT
+          echo "Release tag: $TAG (today's build #$SEQ)"
+
       - name: Extract kernel FIT for Release
         run: |
           set -e
@@ -161,7 +177,7 @@ jobs:
           tar -xOf "$BIN" sysupgrade-cmcc_rax3000m-emmc/kernel > fit-out/kernel-raw.bin
           KVER=$(strings fit-out/kernel-raw.bin | grep -m1 -oE 'Linux-[0-9]+\.[0-9]+\.[0-9]+' | sed 's/Linux-//')
           if [ -z "$KVER" ]; then KVER="unknown"; fi
-          FIT="kernel-${KVER}-run${{ github.run_number }}-FIT.bin"
+          FIT="kernel-${KVER}-${{ steps.rel-tag.outputs.suffix }}-FIT.bin"
           cp fit-out/kernel-raw.bin "$FIT"
           ls -l "$FIT"
           file "$FIT"
@@ -188,7 +204,7 @@ jobs:
           name: immortalwrt-25.12-mt798x-rax3000m
           path: |
             bin/targets/mediatek/filogic/build.config
-            kernel-*-run${{ github.run_number }}-FIT.bin
+            kernel-*-${{ steps.rel-tag.outputs.suffix }}-FIT.bin
             bin/targets/mediatek/filogic/*cmcc_rax3000m-emmc*sysupgrade.bin*
             bin/packages/aarch64_cortex-a53/base/luci-app-openclash-*.apk
             ua3f-*.apk
@@ -199,16 +215,16 @@ jobs:
           BIN=$(ls bin/targets/mediatek/filogic/*cmcc_rax3000m-emmc*sysupgrade.bin | head -n 1)
           BIN_NAME=$(basename "$BIN")
           BIN_SHA=$(sha256sum "$BIN" | awk '{print $1}')
-          FIT=$(ls kernel-*-run${{ github.run_number }}-FIT.bin | head -n 1)
+          FIT=$(ls kernel-*-${{ steps.rel-tag.outputs.suffix }}-FIT.bin | head -n 1)
           FIT_SHA=$(sha256sum "$FIT" | awk '{print $1}')
-          KVER=$(echo "$FIT" | sed -E 's/kernel-([0-9]+\.[0-9]+\.[0-9]+)-run.*/\1/')
+          KVER=$(echo "$FIT" | sed -E 's/kernel-([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/')
           {
             echo "## 刷机命令 (SSH 到路由器执行, 先备份配置!)"
             echo ""
             echo "### 刷固件 (.bin)"
             echo '```sh'
-            echo "cd /mnt/mmcblk0p7"
-            echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/rax3000m-run${{ github.run_number }}/$BIN_NAME"
+            echo "cd /tmp"
+            echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/${{ steps.rel-tag.outputs.tag }}/$BIN_NAME"
             echo "sha256sum $BIN_NAME"
             echo "# SHA256 应为: $BIN_SHA"
             echo "sysupgrade -v $BIN_NAME"
@@ -216,8 +232,8 @@ jobs:
             echo ""
             echo "### 刷内核 FIT (仅当内核版本变化时才需要, 否则只刷 .bin)"
             echo '```sh'
-            echo "cd /mnt/mmcblk0p7"
-            echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/rax3000m-run${{ github.run_number }}/$FIT"
+            echo "cd /tmp"
+            echo "wget https://github.com/kennyhn88/immortalwrt-mt798x-rebase/releases/download/${{ steps.rel-tag.outputs.tag }}/$FIT"
             echo "sha256sum $FIT"
             echo "# SHA256 应为: $FIT_SHA"
             echo "dd if=$FIT of=/dev/mmcblk0p6 bs=1M conv=fsync"
@@ -229,11 +245,11 @@ jobs:
       - name: Publish firmware to Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: rax3000m-run${{ github.run_number }}
-          name: RAX3000M Firmware Run #${{ github.run_number }}
+          tag_name: ${{ steps.rel-tag.outputs.tag }}
+          name: RAX3000M Firmware ${{ steps.rel-tag.outputs.tag }}
           body_path: release-body.md
           files: |
             bin/targets/mediatek/filogic/*cmcc_rax3000m-emmc*sysupgrade.bin*
             bin/targets/mediatek/filogic/build.config
-            kernel-*-run${{ github.run_number }}-FIT.bin
+            kernel-*-${{ steps.rel-tag.outputs.suffix }}-FIT.bin
             ---
