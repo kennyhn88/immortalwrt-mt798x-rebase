@@ -6,6 +6,7 @@
 # 用法:
 #   ota-update check     检查有没有新版本 (输出 JSON)
 #   ota-update download  下载最新 .bin 并校验 SHA256 (输出 JSON)
+#   ota-update status    查询异步下载状态 (输出 JSON: downloading 或最终结果)
 #   ota-update update    下载 + 校验 + 备份 + 刷机 + 重启 (输出 JSON 后执行)
 #   ota-update version   显示当前版本信息 (输出 JSON)
 #
@@ -25,6 +26,8 @@ DL_DIR="/tmp"
 BACKUP_DIR="/mnt/mmcblk0p7"
 STATE_DIR="/tmp/ota"
 LOG="$STATE_DIR/ota.log"
+# 异步下载的状态文件: 后台下载把最终 JSON 写到这里, 为空表示还在下
+STATUS_FILE="$STATE_DIR/download-status.json"
 
 mkdir -p "$STATE_DIR" "$DL_DIR" "$BACKUP_DIR" 2>/dev/null
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
@@ -136,6 +139,28 @@ cmd_check() {
 		"$update" "$(jesc "$reason")" "$(jesc "$cur_commit")" "$(jesc "$(current_kernel)")" \
 		"$(jesc "$tag")" "$(jesc "$latest_commit")" "$(jesc "$kernel_ver")" "$kernel_changed" \
 		"$(jesc "$bin_url")" "$(jesc "$fit_url")" "$(jesc "$sha256")"
+}
+
+# 异步下载的状态查询: 有结果文件且非空表示下载已结束 (成功或失败),
+# 直接返回结果; 否则表示还在下, 返回已下载字节数 (sysupgrade .bin 的 .tmp 大小)
+cmd_status() {
+	local f="$STATUS_FILE"
+	if [ -s "$f" ]; then
+		cat "$f"
+		return 0
+	fi
+	local downloaded=0 tmp bin
+	tmp=$(ls "$DL_DIR"/*sysupgrade.bin.tmp 2>/dev/null | head -1)
+	if [ -n "$tmp" ] && [ -f "$tmp" ]; then
+		downloaded=$(stat -c%s "$tmp" 2>/dev/null || echo 0)
+	fi
+	if [ "$downloaded" = "0" ]; then
+		bin=$(ls "$DL_DIR"/*sysupgrade.bin 2>/dev/null | head -1)
+		if [ -n "$bin" ] && [ -f "$bin" ]; then
+			downloaded=$(stat -c%s "$bin" 2>/dev/null || echo 0)
+		fi
+	fi
+	printf '{"ok":true,"status":"downloading","downloaded":%s}\n' "$downloaded"
 }
 
 cmd_download() {
@@ -250,7 +275,8 @@ cmd_update() {
 case "$1" in
 	check)    cmd_check ;;
 	download) cmd_download ;;
+	status)   cmd_status ;;
 	update)   cmd_update "$2" "$3" "$4" ;;
 	version)  cmd_version ;;
-	*) echo "用法: $0 {check|download|update|version}"; exit 1 ;;
+	*) echo "用法: $0 {check|download|status|update|version}"; exit 1 ;;
 esac

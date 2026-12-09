@@ -4,6 +4,7 @@ function index()
 	entry({"admin", "system", "ota"}, template("ota"), _("在线更新"), 60)
 	entry({"admin", "system", "ota", "check"}, call("action_check")).leaf = true
 	entry({"admin", "system", "ota", "download"}, call("action_download")).leaf = true
+	entry({"admin", "system", "ota", "status"}, call("action_status")).leaf = true
 	entry({"admin", "system", "ota", "update"}, call("action_update")).leaf = true
 end
 
@@ -19,7 +20,17 @@ function action_check()
 end
 
 function action_download()
-	run("sh /usr/bin/ota-update download")
+	-- 200MB 下载超过 uhttpd 60 秒 script_timeout 会被掐掉 (返回 HTML 错误页,
+	-- 前端 JSON 解析失败)。改成后台跑, 立即返回, 前端轮询 status。
+	local util = require "luci.util"
+	util.exec("rm -f /tmp/ota/download-status.json")
+	util.exec("sh /usr/bin/ota-update download > /tmp/ota/download-status.json 2>/dev/null &")
+	luci.http.prepare_content("application/json")
+	luci.http.write('{"ok":true,"started":true}')
+end
+
+function action_status()
+	run("sh /usr/bin/ota-update status")
 end
 
 function action_update()

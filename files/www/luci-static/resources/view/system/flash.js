@@ -609,6 +609,7 @@ return view.extend({
 	renderOtaSection() {
 		const checkUrl = L.url('admin', 'system', 'ota', 'check');
 		const dlUrl = L.url('admin', 'system', 'ota', 'download');
+		const statusUrl = L.url('admin', 'system', 'ota', 'status');
 		const upUrl = L.url('admin', 'system', 'ota', 'update');
 
 		const elTag = E('td', {}, '-');
@@ -675,8 +676,29 @@ return view.extend({
 		function doDownload() {
 			btnAction.disabled = true;
 			setMsg(_('正在下载固件, 200MB 左右请稍等…'));
+			/* 下载超过 uhttpd 60 秒 script_timeout 会被掐掉 (返回 HTML 错误页),
+			   所以先启动后台下载 (立即返回), 再每 3 秒轮询一次状态。 */
 			fetch(dlUrl).then(function(res) { return res.json(); }).then(function(r) {
+				if (!r || !r.ok) { setMsg(_('下载启动失败: ') + (r && r.error ? r.error : _('无响应'))); btnAction.disabled = false; return; }
+				pollStatus(0);
+			}).catch(function(e) {
+				setMsg(_('下载启动失败: ') + e.message);
+				btnAction.disabled = false;
+			});
+		}
+
+		function pollStatus(n) {
+			/* 最多轮询 15 分钟 (300 次 x 3 秒), 超时认为下载进程已死 */
+			if (n >= 300) { setMsg(_('下载超时 (15 分钟无结果), 请重试。')); btnAction.disabled = false; return; }
+			fetch(statusUrl).then(function(res) { return res.json(); }).then(function(r) {
 				if (!r || !r.ok) { setMsg(_('下载失败: ') + (r && r.error ? r.error : _('无响应'))); btnAction.disabled = false; return; }
+				if (r.status === 'downloading') {
+					var mb = (r.downloaded / 1048576).toFixed(1);
+					setMsg(_('正在下载固件…已下载 ') + mb + ' MB, 请稍等…');
+					setTimeout(function() { pollStatus(n + 1); }, 3000);
+					return;
+				}
+				/* 下载结束 (r 就是 download 的最终 JSON, 带 bin_path/bin_sha256 等) */
 				dlInfo = r;
 				let t = _('下载完成: ') + r.bin_path + '\nSHA256: ' + r.bin_sha256 + '\n' + _('校验: ') + (r.verified ? _('通过') : _('未校验'));
 				if (r.warning) t += '\n' + _('注意: ') + r.warning;
@@ -685,7 +707,7 @@ return view.extend({
 				btnAction.disabled = false;
 				setState('update');
 			}).catch(function(e) {
-				setMsg(_('下载失败: ') + e.message);
+				setMsg(_('下载状态查询失败: ') + e.message);
 				btnAction.disabled = false;
 			});
 		}
