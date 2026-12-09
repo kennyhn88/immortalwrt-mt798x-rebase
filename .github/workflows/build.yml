@@ -25,6 +25,27 @@ jobs:
       - name: Checkout MT798x source
         uses: actions/checkout@v4
 
+      - name: Compute release tag
+        id: rel-tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
+          COUNT=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases?per_page=100" \
+            | grep -c "\"tag_name\": \"rax3000m-emmc-$DATE-" || true)
+          SEQ=$(printf "%02d" $((COUNT + 1)))
+          TAG="rax3000m-emmc-$DATE-$SEQ"
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "suffix=$DATE-$SEQ" >> $GITHUB_OUTPUT
+          echo "Release tag: $TAG (today's build #$SEQ)"
+          # 固件版本号改成日期+序号 (如 20261209-01): getver.sh 会优先读
+          # 仓库根目录的 version 文件, 不用 git 算 r0-<hash>。必须在第一次
+          # make (defconfig) 之前写好, 否则版本号还是 r0-<hash>。
+          echo "$DATE-$SEQ" > version
+          echo "Firmware version: $(cat version)"
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -150,22 +171,6 @@ jobs:
         run: |
           set -o pipefail
           make -j"$(nproc)" V=s 2>&1 | tee build.log
-
-      - name: Compute release tag
-        id: rel-tag
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
-          COUNT=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/releases?per_page=100" \
-            | grep -c "\"tag_name\": \"rax3000m-emmc-$DATE-" || true)
-          SEQ=$(printf "%02d" $((COUNT + 1)))
-          TAG="rax3000m-emmc-$DATE-$SEQ"
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "suffix=$DATE-$SEQ" >> $GITHUB_OUTPUT
-          echo "Release tag: $TAG (today's build #$SEQ)"
 
       - name: Extract kernel FIT for Release
         run: |
