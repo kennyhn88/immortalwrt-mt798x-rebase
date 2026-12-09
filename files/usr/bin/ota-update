@@ -83,19 +83,48 @@ cmd_check() {
 	fi
 	[ -z "$kernel_ver" ] && kernel_ver=$(printf '%s' "$body" | grep -iE 'kernel[^0-9]*[0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
 
-	# 最新 tag 对应的 commit (短 hash)
-	local cur_commit latest_commit update="false" reason=""
-	cur_commit=$(current_commit)
-	latest_commit=$(curl -fsSL --max-time 15 "https://api.github.com/repos/$REPO/git/ref/tags/$tag" 2>/dev/null | jsonfilter -e '@.object.sha' 2>/dev/null | cut -c1-7)
+	# 本地版本: 新固件是日期+序号 (如 20261209-01), 老固件是 r0-<hash>
+	local cur_ver latest_suffix update="false" reason=""
+	local cur_commit latest_commit
+	. /etc/openwrt_release 2>/dev/null
+	cur_ver="$DISTRIB_REVISION"
+	# tag 后缀: 去掉 rax3000m-emmc- 前缀 (rax3000m-emmc-20261209-01 -> 20261209-01)
+	latest_suffix="${tag#rax3000m-emmc-}"
 
-	if [ -n "$latest_commit" ] && [ "$latest_commit" != "$cur_commit" ]; then
-		update="true"; reason="新版本 $tag 可用"
-	elif [ -z "$latest_commit" ]; then
-		reason="已是最新版本 (无法取到最新 commit, 按 tag 判断)"
-		# 取不到 commit 时退回到"认为已是最新", 避免误报; 用户可手动下载
-	else
-		reason="已是最新版本"
-	fi
+	case "$cur_ver" in
+		[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9])
+			# 本地是日期+序号: 直接比字符串 (定宽零填充, 字典序就是时间序)
+			cur_commit="$cur_ver"
+			latest_commit="$latest_suffix"
+			case "$latest_suffix" in
+				[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9])
+					if [ "$latest_suffix" \> "$cur_ver" ]; then
+						update="true"; reason="新版本 $tag 可用"
+					else
+						reason="已是最新版本"
+					fi
+					;;
+				*)
+					# 最新 tag 不是日期格式 (老 Release), 本地肯定比它新
+					reason="已是最新版本"
+					;;
+				esac
+				;;
+		*)
+			# 老格式 (r0-<hash>): 用 commit 比对, 这样 #46 及更早的固件
+			# 升级到第一版日期固件时也能正常判断
+			cur_commit=$(current_commit)
+			latest_commit=$(curl -fsSL --max-time 15 "https://api.github.com/repos/$REPO/git/ref/tags/$tag" 2>/dev/null | jsonfilter -e '@.object.sha' 2>/dev/null | cut -c1-7)
+			if [ -n "$latest_commit" ] && [ "$latest_commit" != "$cur_commit" ]; then
+				update="true"; reason="新版本 $tag 可用"
+			elif [ -z "$latest_commit" ]; then
+				reason="已是最新版本 (无法取到最新 commit, 按 tag 判断)"
+				# 取不到 commit 时退回到"认为已是最新", 避免误报; 用户可手动下载
+			else
+				reason="已是最新版本"
+			fi
+			;;
+	esac
 
 	# 内核是否会变 (决定要不要写 p6)
 	local kernel_changed="false"
