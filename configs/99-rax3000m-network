@@ -43,8 +43,31 @@ uci -q commit system
 uci -q set fstab.@global[0].anon_mount='1'
 uci -q commit fstab
 
-# Default theme: Vantage
-uci -q set luci.main.mediaurlbase='/luci-static/vantage'
+# Default theme: Vantage — ONLY if no theme is chosen yet, or if the chosen
+# theme no longer exists in the firmware (e.g. removed from the build).
+# This uci-defaults script runs on first boot after EVERY flash, and the old
+# unconditional set wiped the administrator's theme choice on every upgrade
+# (same class of bug as the WiFi/root password loss fixed in #45: those got
+# guards, this line was missed, so #55 reset MaoFan back to Vantage).
+# On a fresh install mediaurlbase is already Vantage from the image default,
+# so this changes nothing there; on an upgrade a valid chosen theme is left alone.
+_cur_theme=$(uci -q get luci.main.mediaurlbase)
+if [ -z "$_cur_theme" ] || [ ! -d "/www$_cur_theme" ]; then
+	uci -q set luci.main.mediaurlbase='/luci-static/vantage'
+	uci -q commit luci
+fi
+
+# Clean up stale theme registrations: a theme removed from the build (e.g.
+# 7Dollar, dropped in #54) leaves its luci.themes.* entry in the preserved
+# /etc/config/luci, so it still shows in System -> Language and Style but
+# cannot be applied (files gone, LuCI falls back). Delete any registration
+# whose theme directory no longer exists.
+for _t in $(uci show luci.themes 2>/dev/null | sed -n "s/^luci\.themes\.\([^=]*\)=.*/\1/p"); do
+	_p=$(uci -q get "luci.themes.$_t")
+	if [ -n "$_p" ] && [ ! -d "/www$_p" ]; then
+		uci -q delete "luci.themes.$_t"
+	fi
+done
 uci -q commit luci
 
 # Root password: root — ONLY if no password is set yet (fresh install).
