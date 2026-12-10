@@ -225,12 +225,34 @@ cmd_download() {
 cmd_update() {
 	local keep="${1:-1}" skip_orig="${2:-0}" backup_pkgs="${3:-1}"
 	local info bin_path fit_path kernel_changed
+	local bin_url sha256 bin_name actual fit_ok="true" fit_url fit_name
 	log "OTA 更新开始"
-	info=$(cmd_download)
-	echo "$info" | grep -q '"ok":true' || { log "下载/校验失败: $info"; echo "$info"; return 0; }
-
-	bin_path=$(echo "$info" | jsonfilter -e '@.bin_path' 2>/dev/null)
-	kernel_changed=$(cmd_check | jsonfilter -e '@.kernel_changed' 2>/dev/null)
+	# 先检查 /tmp 里是不是已经有下好且 SHA256 校验通过的固件 (点"下载固件"时已下好)。
+	# 有就直接用, 不再重新下载; 只有文件缺了、校验不过、或内核变了但 FIT 没下好时才下载。
+	# (之前是无条件调 cmd_download 重下一遍 200MB, 白等 6-7 分钟, 还多一个下载失败点。)
+	info=$(cmd_check)
+	echo "$info" | grep -q '"ok":true' || { log "检查更新失败: $info"; echo "$info"; return 0; }
+	bin_url=$(echo "$info" | jsonfilter -e '@.bin_url' 2>/dev/null)
+	sha256=$(echo "$info" | jsonfilter -e '@.sha256' 2>/dev/null)
+	kernel_changed=$(echo "$info" | jsonfilter -e '@.kernel_changed' 2>/dev/null)
+	bin_name=$(basename "$bin_url")
+	bin_path="$DL_DIR/$bin_name"
+	actual=""
+	[ -f "$bin_path" ] && actual=$(sha256sum "$bin_path" 2>/dev/null | cut -d' ' -f1)
+	if [ "$kernel_changed" = "true" ]; then
+		fit_url=$(echo "$info" | jsonfilter -e '@.fit_url' 2>/dev/null)
+		fit_name=$(basename "$fit_url")
+		[ -n "$fit_name" ] && [ -f "$DL_DIR/$fit_name" ] || fit_ok="false"
+	fi
+	if [ -n "$sha256" ] && [ -n "$actual" ] && [ "$actual" = "$sha256" ] && [ "$fit_ok" = "true" ]; then
+		log "固件已下载且 SHA256 校验通过, 直接使用 $bin_path, 跳过重新下载"
+	else
+		log "固件未下载或校验不符, 重新下载"
+		info=$(cmd_download)
+		echo "$info" | grep -q '"ok":true' || { log "下载/校验失败: $info"; echo "$info"; return 0; }
+		bin_path=$(echo "$info" | jsonfilter -e '@.bin_path' 2>/dev/null)
+		kernel_changed=$(cmd_check | jsonfilter -e '@.kernel_changed' 2>/dev/null)
+	fi
 
 	# 内核变了: 先把 FIT 写到 p6, 再刷 rootfs
 	if [ "$kernel_changed" = "true" ]; then
