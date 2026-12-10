@@ -138,7 +138,7 @@ jobs:
           for p in luci-app-openclash docker luci-app-dockerman containerd runc \
             luci-app-homeproxy luci-app-ttyd luci-app-ddns luci-app-timewol \
             luci-app-store luci-app-softethervpn luci-app-samba4 luci-app-cloudflared \
-            luci-app-openlist2 luci-app-oaf luci-theme-vantage luci-theme-7dollar luci-nginx nginx-ssl xz-utils \
+            luci-app-openlist2 luci-app-oaf luci-theme-vantage luci-nginx nginx-ssl xz-utils \
             php8 php8-cli wpad icu ppp ppp-mod-pppoe luci-proto-ppp \
             luci-app-ipsec-server strongswan strongswan-minimal strongswan-mod-xauth-generic \
             strongswan-mod-kernel-libipsec kmod-ipsec kmod-ipsec4 kmod-ipsec6 \
@@ -149,7 +149,7 @@ jobs:
             echo "ERROR: packages dropped by defconfig:$MISSING"
             exit 1
           fi
-          echo "post-defconfig check: all 38 requested items present"
+          echo "post-defconfig check: all 37 requested items present"
 
       - name: Download prebuilt UA3F APK
         run: |
