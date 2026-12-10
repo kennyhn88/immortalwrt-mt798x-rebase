@@ -9,7 +9,8 @@
 	const hostname = striptags(boardinfo.hostname ?? 'OpenWrt');
 	const model = striptags(boardinfo.model ?? '');
 	let custom_brand = uci.get('maofan', 'main', 'brand_title');
-	const brand_title = striptags((type(custom_brand) == 'string' && length(trim(custom_brand))) ? trim(custom_brand) : (version.distname ?? 'OpenWrt'));
+	// Brand priority: explicit custom brand_title > hostname (follows rename) > distname.
+	const brand_title = striptags((type(custom_brand) == 'string' && length(trim(custom_brand))) ? trim(custom_brand) : (boardinfo.hostname ?? version.distname ?? 'OpenWrt'));
 
 	// Three-layer wallpaper pool:
 	// 1) Local custom folder: /www/luci-static/maofan/background/*.{jpg,jpeg,png,webp}

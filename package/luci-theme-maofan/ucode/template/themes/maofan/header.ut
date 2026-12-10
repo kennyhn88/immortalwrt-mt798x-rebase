@@ -11,7 +11,8 @@
 	const boardinfo = ubus.call('system', 'board') ?? {};
 	const darkpref = 'false';
 	let custom_brand = uci.get('maofan', 'main', 'brand_title');
-	const brand_title = striptags((type(custom_brand) == 'string' && length(trim(custom_brand))) ? trim(custom_brand) : (version.distname ?? 'OpenWrt'));
+	// Brand priority: explicit custom brand_title > hostname (follows rename) > distname.
+	const brand_title = striptags((type(custom_brand) == 'string' && length(trim(custom_brand))) ? trim(custom_brand) : (boardinfo.hostname ?? version.distname ?? 'OpenWrt'));
 	const nav_layout = lc(trim('' + (uci.get('maofan', 'main', 'nav_layout') ?? 'side'))) == 'top' ? 'top' : 'side';
 	const fw_version = striptags(boardinfo.release?.version ? `${boardinfo.release.version}${boardinfo.release.revision ? ' · ' + boardinfo.release.revision : ''}` : `${version.distversion ?? ''} ${version.distrevision ?? ''}`);
 
