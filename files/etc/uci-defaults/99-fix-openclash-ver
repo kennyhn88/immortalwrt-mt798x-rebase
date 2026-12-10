@@ -1,0 +1,13 @@
+#!/bin/sh
+# Fix OpenClash kernel version showing "--" on the update page after a fresh
+# flash (#55, 2026-12-11): the installed core file exists and its -v output
+# parses fine when run manually, but LuCI's coremetacv() never produced a
+# value on first boot (no core_cv_cache entry in the version cache) until
+# uhttpd was restarted and the page hard-refreshed. Force a clean slate on
+# first boot: drop the version cache so the core version is re-detected, and
+# restart uhttpd so LuCI/uwsgi serves fresh state instead of anything stale
+# carried over the upgrade. Idempotent: the rm is harmless if the file is
+# absent; uhttpd restart is a normal service restart.
+rm -f /tmp/openclash_version_history.json
+/etc/init.d/uhttpd restart >/dev/null 2>&1
+exit 0
