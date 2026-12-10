@@ -603,7 +603,7 @@ return view.extend({
 		}, this));
 	},
 
-	/* 在线更新 (OTA) 状态区: 与 系统 > 在线更新 页的"最新版本"区相同,
+	/* 在线更新 (OTA) 状态区: 与 系统 > 在线更新 页的"在线更新"区相同,
 	   直接嵌在 备份与更新 页下方, 方便在同一个页面检查/下载/更新固件。
 	   调用的接口与在线更新页完全一致 (admin/system/ota/check/download/update)。 */
 	renderOtaSection() {
@@ -613,7 +613,9 @@ return view.extend({
 		const upUrl = L.url('admin', 'system', 'ota', 'update');
 
 		const elTag = E('td', {}, '-');
-		const elKernel = E('td', {}, '-');
+		const elKernelText = E('span', {}, '-');
+		const btnKernel = E('input', { 'type': 'button', 'class': 'btn cbi-button', 'value': _('更新内核'), 'style': 'display:none;margin-left:10px' });
+		const elKernel = E('td', {}, [ elKernelText, btnKernel ]);
 		const elStatus = E('td', {}, '-');
 		const elKernelCmd = E('td', { 'style': 'font-family:monospace;word-break:break-all' }, '-');
 		const rowKernelCmd = E('tr', { 'style': 'display:none' }, [ E('td', {}, _('更新内核 (SSH)')), elKernelCmd ]);
@@ -624,6 +626,7 @@ return view.extend({
 		let latest = null;
 		let dlInfo = null; /* 下载完成后的文件信息 (给确认弹窗用) */
 		let state = 'check'; /* check -> download -> update */
+		let kernelAutoUpdate = false; /* 点「更新内核」后下载, 下载完自动弹确认框 */
 
 		function setMsg(t) { elMsg.textContent = t; }
 
@@ -643,20 +646,23 @@ return view.extend({
 
 		function doCheck() {
 			btnAction.disabled = true;
+			kernelAutoUpdate = false;
 			setMsg(_('正在检查…'));
 			fetch(checkUrl).then(function(res) { return res.json(); }).then(function(r) {
 				btnAction.disabled = false;
 				if (!r || !r.ok) { setMsg(_('检查失败: ') + (r && r.error ? r.error : _('无响应'))); return; }
 				latest = r;
 				elTag.textContent = r.latest_tag || '-';
-				elKernel.textContent = r.latest_kernel || '-';
+				elKernelText.textContent = r.latest_kernel || '-';
 				elStatus.textContent = r.reason || '-';
 				if (r.kernel_changed && r.fit_url) {
 					var fitName = r.fit_url.split('/').pop();
 					elKernelCmd.textContent = 'cd /tmp && curl -fSL -O ' + r.fit_url + ' && dd if=' + fitName + ' of=/dev/mmcblk0p6 bs=1M conv=fsync';
 					rowKernelCmd.style.display = '';
+					btnKernel.style.display = '';
 				} else {
 					rowKernelCmd.style.display = 'none';
+					btnKernel.style.display = 'none';
 				}
 				if (r.update_available) {
 					setMsg(_('发现新版本 ') + r.latest_tag + '。\n' +
@@ -689,9 +695,9 @@ return view.extend({
 
 		function pollStatus(n) {
 			/* 最多轮询 15 分钟 (300 次 x 3 秒), 超时认为下载进程已死 */
-			if (n >= 300) { setMsg(_('下载超时 (15 分钟无结果), 请重试。')); btnAction.disabled = false; return; }
+			if (n >= 300) { setMsg(_('下载超时 (15 分钟无结果), 请重试。')); btnAction.disabled = false; kernelAutoUpdate = false; return; }
 			fetch(statusUrl).then(function(res) { return res.json(); }).then(function(r) {
-				if (!r || !r.ok) { setMsg(_('下载失败: ') + (r && r.error ? r.error : _('无响应'))); btnAction.disabled = false; return; }
+				if (!r || !r.ok) { setMsg(_('下载失败: ') + (r && r.error ? r.error : _('无响应'))); btnAction.disabled = false; kernelAutoUpdate = false; return; }
 				if (r.status === 'downloading') {
 					var mb = (r.downloaded / 1048576).toFixed(1);
 					setMsg(_('正在下载固件…已下载 ') + mb + ' MB, 请稍等…');
@@ -706,9 +712,15 @@ return view.extend({
 				setMsg(t + '\n' + _('确认无误后点「更新并重启」。'));
 				btnAction.disabled = false;
 				setState('update');
+				/* 点「更新内核」触发的下载: 下载完直接弹确认框, 不用再点一次 */
+				if (kernelAutoUpdate) {
+					kernelAutoUpdate = false;
+					showUpdateConfirm();
+				}
 			}).catch(function(e) {
 				setMsg(_('下载状态查询失败: ') + e.message);
 				btnAction.disabled = false;
+				kernelAutoUpdate = false;
 			});
 		}
 
@@ -783,11 +795,24 @@ return view.extend({
 			else if (state === 'update') showUpdateConfirm();
 		});
 
+		/* 「更新内核」按钮: 只在新固件内核变了时显示在内核版本号后面。
+		   点它就走下载 -> 确认 -> 更新, 和「更新并重启」同一条后端
+		   (下载 FIT、写 p6、刷 rootfs 一起做, 避免内核/rootfs 版本不匹配)。
+		   还没下载时点它: 先下载, 下载完自动弹确认框。 */
+		btnKernel.addEventListener('click', function() {
+			if (state === 'update') {
+				showUpdateConfirm();
+			} else if (state === 'download') {
+				kernelAutoUpdate = true;
+				doDownload();
+			}
+		});
+
 		// 打开页面自动检查一次 (与在线更新页一致)
 		doCheck();
 
 		return E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('最新版本')),
+			E('h3', {}, _('在线更新')),
 			E('table', { 'class': 'table' }, [
 				E('tr', {}, [ E('td', { 'style': 'width:160px' }, _('Release')), elTag ]),
 				E('tr', {}, [ E('td', {}, _('内核版本')), elKernel ]),

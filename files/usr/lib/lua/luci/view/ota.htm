@@ -12,10 +12,10 @@
 </div>
 
 <div class="cbi-section">
-	<h3><%:最新版本%></h3>
+	<h3><%:在线更新%></h3>
 	<table class="table">
 		<tr><td style="width:160px"><%:Release%></td><td id="new_tag">-</td></tr>
-		<tr><td><%:内核版本%></td><td id="new_kernel">-</td></tr>
+		<tr><td><%:内核版本%></td><td><span id="new_kernel">-</span> <input type="button" class="btn cbi-button" id="btn_kernel" value="<%:更新内核%>" style="display:none;margin-left:10px" /></td></tr>
 		<tr id="row_kernel_cmd" style="display:none"><td><%:更新内核 (SSH)%></td><td id="kernel_cmd" style="font-family:monospace;word-break:break-all">-</td></tr>
 		<tr><td><%:状态%></td><td id="status">-</td></tr>
 	</table>
@@ -33,9 +33,11 @@
 	var upUrl    = '<%=luci.dispatcher.build_url("admin","system","ota","update")%>';
 	var msg = document.getElementById('msg');
 	var btnAction = document.getElementById('btn_action');
+	var btnKernel = document.getElementById('btn_kernel');
 	var latest = null;
 	var dlInfo = null; // 下载完成后的文件信息 (给确认弹窗用)
 	var state = 'check'; // check -> download -> update
+	var kernelAutoUpdate = false; // 点「更新内核」后下载, 下载完自动弹确认框
 	var uiMod = null; // LuCI ui 模块 (弹窗用), 加载失败时退回 confirm()
 	try {
 		if (window.L && L.require) {
@@ -62,6 +64,7 @@
 
 	function doCheck(){
 		btnAction.disabled = true;
+		kernelAutoUpdate = false;
 		setMsg('正在检查…');
 		XHR.get(checkUrl, null, function(x, r){
 			btnAction.disabled = false;
@@ -75,8 +78,10 @@
 				var fitName = r.fit_url.split('/').pop();
 				set('kernel_cmd', 'cd /tmp && curl -fSL -O ' + r.fit_url + ' && dd if=' + fitName + ' of=/dev/mmcblk0p6 bs=1M conv=fsync');
 				document.getElementById('row_kernel_cmd').style.display = '';
+				if(btnKernel) btnKernel.style.display = '';
 			}else{
 				document.getElementById('row_kernel_cmd').style.display = 'none';
+				if(btnKernel) btnKernel.style.display = 'none';
 			}
 			set('status', r.reason || '-');
 			if(r.update_available){
@@ -104,9 +109,9 @@
 
 	function pollStatus(n){
 		/* 最多轮询 15 分钟 (300 次 x 3 秒), 超时认为下载进程已死 */
-		if(n >= 300){ setMsg('下载超时 (15 分钟无结果), 请重试。'); btnAction.disabled = false; return; }
+		if(n >= 300){ setMsg('下载超时 (15 分钟无结果), 请重试。'); btnAction.disabled = false; kernelAutoUpdate = false; return; }
 		XHR.get(statusUrl, null, function(x, r){
-			if(!r || !r.ok){ setMsg('下载失败: ' + (r && r.error ? r.error : '无响应')); btnAction.disabled = false; return; }
+			if(!r || !r.ok){ setMsg('下载失败: ' + (r && r.error ? r.error : '无响应')); btnAction.disabled = false; kernelAutoUpdate = false; return; }
 			if(r.status === 'downloading'){
 				var mb = (r.downloaded / 1048576).toFixed(1);
 				setMsg('正在下载固件…已下载 ' + mb + ' MB, 请稍等…');
@@ -121,6 +126,11 @@
 			setMsg(t + '\n确认无误后点「更新并重启」。');
 			btnAction.disabled = false;
 			setState('update');
+			/* 点「更新内核」触发的下载: 下载完直接弹确认框, 不用再点一次 */
+			if(kernelAutoUpdate){
+				kernelAutoUpdate = false;
+				showUpdateConfirm();
+			}
 		});
 	}
 
@@ -198,6 +208,21 @@
 		else if(state === 'download') doDownload();
 		else if(state === 'update') showUpdateConfirm();
 	};
+
+	/* 「更新内核」按钮: 只在新固件内核变了时显示在内核版本号后面。
+	   点它就走下载 -> 确认 -> 更新, 和「更新并重启」同一条后端
+	   (下载 FIT、写 p6、刷 rootfs 一起做, 避免内核/rootfs 版本不匹配)。
+	   还没下载时点它: 先下载, 下载完自动弹确认框。 */
+	if(btnKernel){
+		btnKernel.onclick = function(){
+			if(state === 'update'){
+				showUpdateConfirm();
+			}else if(state === 'download'){
+				kernelAutoUpdate = true;
+				doDownload();
+			}
+		};
+	}
 
 	// 打开页面自动检查一次
 	doCheck();

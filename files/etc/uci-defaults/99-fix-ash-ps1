@@ -1,0 +1,23 @@
+#!/bin/sh
+# 99-fix-ash-ps1 — 修 ttyd/ash 里原样显示的 PS1 (uci-defaults, 跑一次即删)
+# 原因: 固件 /etc/profile 在 TERM=xterm/rxvt 时把 PS1 换成 bash 写法
+#   \[\e]0;\u@\h: \w\a\]\u@\h:\w\$
+# \[...\] 是 bash 专用的不打印标记, BusyBox ash 不认, 整串原样打出。
+# 做法: 在 /etc/profile 末尾追加一个 ash 能展开的 PS1 (ash 会展开 $(...)),
+# 覆盖掉前面的 bash 写法。幂等: 已修过就跳过, 不重复追加。
+# (Kenny 手动跑过一键修复的话, /etc/profile 里已有标记, 这里直接跳过。)
+
+PROFILE=/etc/profile
+MARKER='# ash-ps1-fix'
+
+if grep -qs "$MARKER" "$PROFILE" 2>/dev/null; then
+	exit 0
+fi
+
+cat >> "$PROFILE" <<'EOF'
+# ash-ps1-fix: bash-style title PS1 prints literally in ash; override with an
+# ash-compatible prompt (ash expands $(...) in PS1).
+export PS1='$(id -un)@$(hostname):$(pwd | sed "s|^$HOME|~|")\$ '
+EOF
+
+exit 0
