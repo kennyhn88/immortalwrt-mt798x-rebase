@@ -1,23 +1,38 @@
 #!/bin/sh
-# 99-fix-ash-ps1 — 修 ttyd/ash 里原样显示的 PS1 (uci-defaults, 跑一次即删)
-# 原因: 固件 /etc/profile 在 TERM=xterm/rxvt 时把 PS1 换成 bash 写法
-#   \[\e]0;\u@\h: \w\a\]\u@\h:\w\$
-# \[...\] 是 bash 专用的不打印标记, BusyBox ash 不认, 整串原样打出。
-# 做法: 在 /etc/profile 末尾追加一个 ash 能展开的 PS1 (ash 会展开 $(...)),
-# 覆盖掉前面的 bash 写法。幂等: 已修过就跳过, 不重复追加。
-# (Kenny 手动跑过一键修复的话, /etc/profile 里已有标记, 这里直接跳过。)
+# Fix garbled terminal prompt (PS1).
+# Firmware /etc/profile sets a bash-style PS1 ('\u@\h:\w\$ ' plus a
+# '\[\e]0;\u@\h: \w\a\]' title for xterm) that neither BusyBox ash
+# nor zsh expands, so the prompt prints literally (garbled).
+# v2 (2026-12-10): v1 appended a '$(...)' PS1, which zsh does not
+# expand either (needs PROMPT_SUBST, off by default). This version:
+# - /etc/profile: append a shell-aware override. zsh gets
+#   '%n@%m:%~%# ' (live user/host/dir); anything else (ash) gets
+#   a static prompt (no escapes, always displays cleanly).
+# - /etc/zshrc: append the zsh PS1 so every interactive zsh shell
+#   (including LuCI ttyd new windows, which don't read /etc/profile)
+#   gets the correct prompt.
+# Idempotent via marker. Also removes the old wrong '$(...)' lines
+# from v1 if they are already in /etc/profile.
 
-PROFILE=/etc/profile
-MARKER='# ash-ps1-fix'
+MARKER="# ps1-fix-v2"
 
-if grep -qs "$MARKER" "$PROFILE" 2>/dev/null; then
-	exit 0
+# Remove the old wrong '$(...)' PS1 lines (v1 fix, doesn't work in zsh)
+sed -i '/id -un/d' /etc/profile 2>/dev/null
+
+# /etc/profile override (login shells)
+if ! grep -q "$MARKER" /etc/profile 2>/dev/null; then
+    cat >> /etc/profile <<'EOF'
+# ps1-fix-v2
+case "$0" in
+    *zsh*) export PS1='%n@%m:%~%# ' ;;
+    *) export PS1='root@Rax3000m:~$ ' ;;
+esac
+EOF
 fi
 
-cat >> "$PROFILE" <<'EOF'
-# ash-ps1-fix: bash-style title PS1 prints literally in ash; override with an
-# ash-compatible prompt (ash expands $(...) in PS1).
-export PS1='$(id -un)@$(hostname):$(pwd | sed "s|^$HOME|~|")\$ '
-EOF
+# /etc/zshrc (all interactive zsh shells)
+if ! grep -q "$MARKER" /etc/zshrc 2>/dev/null; then
+    printf '%s\n' "$MARKER" "export PS1='%n@%m:%~%# '" >> /etc/zshrc
+fi
 
 exit 0
