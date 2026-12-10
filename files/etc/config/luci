@@ -23,6 +23,7 @@ config internal ccache
 	option enable 1
 		
 config internal themes
+	option Maofan '/luci-static/maofan'
 
 config internal apply
 	option rollback 90
