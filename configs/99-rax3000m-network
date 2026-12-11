@@ -32,9 +32,14 @@ if [ ! -e /etc/config/wireless ]; then
 	uci commit wireless
 fi
 
-# Hostname: Rax3000m
-uci -q set system.@system[0].hostname='Rax3000m'
-uci -q commit system
+# Hostname: only set the default on a fresh install. Preserve a hostname
+# the user changed manually: on upgrade sysupgrade restores the saved config
+# first, so a custom hostname is already present when this runs.
+_cur_host=$(uci -q get system.@system[0].hostname)
+if [ -z "$_cur_host" ] || [ "$_cur_host" = "OpenWrt" ] || [ "$_cur_host" = "ImmortalWrt" ]; then
+	uci -q set system.@system[0].hostname='Rax3000m'
+	uci -q commit system
+fi
 
 # Auto-mount data partition: /dev/mmcblk0p7 (ext4) to /mnt/mmcblk0p7.
 # block-mount is already in the firmware, but anon_mount is off by default,
