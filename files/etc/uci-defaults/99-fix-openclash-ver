@@ -1,13 +1,15 @@
 #!/bin/sh
 # Fix OpenClash kernel version showing "--" on the update page after a fresh
-# flash (#55, 2026-12-11): the installed core file exists and its -v output
+# flash (#55/#59, 2026-12-11): the installed core file exists and its -v output
 # parses fine when run manually, but LuCI's coremetacv() never produced a
-# value on first boot (no core_cv_cache entry in the version cache) until
-# uhttpd was restarted and the page hard-refreshed. Force a clean slate on
-# first boot: drop the version cache so the core version is re-detected, and
-# restart uhttpd so LuCI/uwsgi serves fresh state instead of anything stale
-# carried over the upgrade. Idempotent: the rm is harmless if the file is
-# absent; uhttpd restart is a normal service restart.
+# value on first boot (no core_cv_cache entry in the version cache).
+# CORRECTION (2026-12-11): LuCI on this firmware runs under nginx + uwsgi, NOT
+# uhttpd. The previous version of this script restarted uhttpd, which is down
+# and does not serve LuCI, so it never helped (proven on #59). Restart uwsgi
+# instead, so the backend workers are fresh when the page is first opened.
+# The root fix is the uwsgi limit-as raise (1000 -> 4096) in
+# /etc/uwsgi/vassals/luci-webui.ini; this restart is a belt-and-suspenders
+# safety net. Idempotent: the rm is harmless if the file is absent.
 rm -f /tmp/openclash_version_history.json
-/etc/init.d/uhttpd restart >/dev/null 2>&1
+/etc/init.d/uwsgi restart >/dev/null 2>&1
 exit 0
