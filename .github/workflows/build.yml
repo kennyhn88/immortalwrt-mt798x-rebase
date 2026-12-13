@@ -4,7 +4,7 @@ name: Build ImmortalWrt MT798x RAX3000M
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 18 * * 6'  # Sunday 02:00 CST
+    - cron: '0 4 * * 0'  # Sunday 12:00 CST
   push:
     branches:
       - 25.12
