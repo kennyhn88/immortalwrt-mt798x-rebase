@@ -136,7 +136,7 @@ jobs:
           # A firmware that compiles without the requested packages is not a success.
           MISSING=""
           for p in luci-app-openclash docker luci-app-dockerman containerd runc \
-            luci-app-homeproxy luci-app-ttyd luci-app-ddns luci-app-timewol \
+            luci-app-homeproxy luci-app-ap-modem luci-app-ttyd luci-app-ddns luci-app-timewol \
             luci-app-store luci-app-softethervpn luci-app-samba4 luci-app-cloudflared \
             luci-app-openlist2 luci-app-oaf luci-theme-vantage luci-nginx nginx-ssl xz-utils \
             php8 php8-cli wpad icu ppp ppp-mod-pppoe luci-proto-ppp \
