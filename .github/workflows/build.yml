@@ -64,6 +64,7 @@ jobs:
           # upload (0644 in image, service never starts); po/zh-cn is not
           # recognised by luci.mk (needs po/zh_Hans) so zh-cn i18n dropped.
           chmod +x package/luci-app-ap-modem/root/etc/init.d/ap_modem
+          chmod +x package/luci-app-sidestore-loopback/root/etc/init.d/sidestore-loopback
           if [ -d package/luci-app-ap-modem/po/zh-cn ] && [ ! -d package/luci-app-ap-modem/po/zh_Hans ]; then
             mv package/luci-app-ap-modem/po/zh-cn package/luci-app-ap-modem/po/zh_Hans
           fi
@@ -143,7 +144,7 @@ jobs:
           # A firmware that compiles without the requested packages is not a success.
           MISSING=""
           for p in luci-app-openclash docker luci-app-dockerman containerd runc \
-            luci-app-homeproxy luci-app-ap-modem luci-i18n-ap-modem-zh-cn luci-app-ttyd luci-app-ddns luci-app-timewol \
+            luci-app-homeproxy luci-app-sidestore-loopback luci-app-ap-modem luci-i18n-ap-modem-zh-cn luci-app-ttyd luci-app-ddns luci-app-timewol \
             luci-app-store luci-app-softethervpn luci-app-samba4 luci-app-cloudflared \
             luci-app-openlist2 luci-app-oaf luci-theme-vantage luci-nginx nginx-ssl xz-utils zstd \
             php8 php8-cli wpad icu ppp ppp-mod-pppoe luci-proto-ppp \
@@ -156,7 +157,7 @@ jobs:
             echo "ERROR: packages dropped by defconfig:$MISSING"
             exit 1
           fi
-          echo "post-defconfig check: all 38 requested items present"
+          echo "post-defconfig check: all 39 requested items present"
 
       - name: Download prebuilt UA3F APK
         run: |
