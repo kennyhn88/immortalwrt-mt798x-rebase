@@ -68,6 +68,12 @@ return baseclass.extend({
 		if (children.length == 0 || level > 1)
 			return E([]);
 
+		/* 退出放到最下面: sort the logout entry last */
+		children.sort(function(a, b) {
+			return ((a.name === 'logout' || a.title === '退出') ? 1 : 0) -
+				((b.name === 'logout' || b.title === '退出') ? 1 : 0);
+		});
+
 		children.forEach(L.bind(function(child) {
 			var submenu = this.renderMainMenu(child, url + '/' + child.name, (level || 0) + 1);
 			var subclass = (!level && submenu.firstElementChild) ? 'dropdown' : '';

@@ -274,6 +274,20 @@
 				} catch (e) {}
 			}
 		});
+
+		/* 退出放到最下面: move the logout item to the end of the sidebar */
+		var logoutLi = null;
+		Array.from(nav.children).forEach(function(li) {
+			var a = direct(li, 'A');
+			if (!a)
+				return;
+			var label = a.textContent.replace(/&darr;|↓/g, '').trim();
+			var href = a.getAttribute('href') || '';
+			if (label === '退出' || /logout/.test(href))
+				logoutLi = li;
+		});
+		if (logoutLi && nav.lastElementChild !== logoutLi)
+			nav.appendChild(logoutLi);
 	}
 
 	nav.addEventListener('click', function(event) {
