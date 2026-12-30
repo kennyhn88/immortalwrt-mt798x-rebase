@@ -2,7 +2,7 @@
 	'use strict';
 
 	// Clear stale LuCI sessionStorage menu cache when theme version changes
-	var THEME_VER = '1.2.0';
+	var THEME_VER = '1.3.6';
 	try {
 		if (localStorage.getItem('maofan-menu-ver') !== THEME_VER) {
 			sessionStorage.removeItem('luci-session-store');
@@ -19,7 +19,13 @@
 	var sysDarkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
 	function getSysDark() {
-		return !!(sysDarkQuery && sysDarkQuery.matches);
+		if (!window.matchMedia)
+			return false;
+		try {
+			return !!window.matchMedia('(prefers-color-scheme: dark)').matches;
+		} catch (e) {
+			return !!(sysDarkQuery && sysDarkQuery.matches);
+		}
 	}
 
 	function normalizeMode(m) {
@@ -65,6 +71,12 @@
 			sysDarkQuery.addEventListener('change', onSysChange);
 		else if (sysDarkQuery.addListener)
 			sysDarkQuery.addListener(onSysChange);
+		// Safari / older macOS may skip matchMedia change while a tab is suspended (#53)
+		document.addEventListener('visibilitychange', function() {
+			if (!document.hidden)
+				onSysChange();
+		});
+		window.addEventListener('focus', onSysChange);
 	}
 
 	function isTopNav() {
@@ -262,23 +274,6 @@
 				} catch (e) {}
 			}
 		});
-
-		/* 退出放到最下面: 把顶级菜单里的退出项移到末尾。
-		   每次 decorate 都执行一次, 防止菜单重渲染后退出又跑回中间。
-		   appendChild 已在末尾时不再移动, 不会触发 MutationObserver 死循环。 */
-		var logoutLi = null;
-		Array.from(nav.children).forEach(function(li) {
-			if (li.tagName !== 'LI')
-				return;
-			var a = direct(li, 'A');
-			if (!a)
-				return;
-			var label = a.textContent.replace(/&darr;|↓/g, '').trim();
-			if (identifyLabel(a, label) === 'logout')
-				logoutLi = li;
-		});
-		if (logoutLi && logoutLi !== nav.lastElementChild)
-			nav.appendChild(logoutLi);
 	}
 
 	nav.addEventListener('click', function(event) {

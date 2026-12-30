@@ -68,15 +68,6 @@ return baseclass.extend({
 		if (children.length == 0 || level > 1)
 			return E([]);
 
-		/* 退出放到最下面: 顶级菜单里把退出 (name logout / 标题退出) 排到最后 */
-		if (!level) {
-			children = children.slice().sort(function(a, b) {
-				var al = (a.name === 'logout' || a.title === '退出') ? 1 : 0;
-				var bl = (b.name === 'logout' || b.title === '退出') ? 1 : 0;
-				return al - bl;
-			});
-		}
-
 		children.forEach(L.bind(function(child) {
 			var submenu = this.renderMainMenu(child, url + '/' + child.name, (level || 0) + 1);
 			var subclass = (!level && submenu.firstElementChild) ? 'dropdown' : '';
