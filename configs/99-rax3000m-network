@@ -88,4 +88,14 @@ if [ -z "$_cur_hash" ] || [ "$_cur_hash" = "!" ] || [ "$_cur_hash" = "*" ]; then
 	sed -i "s|^root:[^:]*:|root:${ROOT_HASH}:|" /etc/shadow
 fi
 
+# OTA cleanup: the OTA script downloads firmware to /mnt/mmcblk0p7/ota
+# (eMMC, not tmpfs, to avoid OOM during LuCI upgrade). After a successful
+# flash and first boot, delete the downloaded image/FIT so it does not sit
+# on p7 forever. Keep ota.log and config backups for diagnosis/recovery.
+if [ -b /dev/mmcblk0p7 ]; then
+	mkdir -p /mnt/mmcblk0p7
+	mountpoint -q /mnt/mmcblk0p7 || mount /dev/mmcblk0p7 /mnt/mmcblk0p7 2>/dev/null
+	rm -f /mnt/mmcblk0p7/ota/*sysupgrade.bin /mnt/mmcblk0p7/ota/*sysupgrade.bin.tmp /mnt/mmcblk0p7/ota/*FIT*.bin /mnt/mmcblk0p7/ota/*FIT*.bin.tmp 2>/dev/null
+fi
+
 exit 0

@@ -17,20 +17,44 @@
 
 REPO="kennyhn88/immortalwrt-mt798x-rebase"
 API="https://api.github.com/repos/$REPO/releases/latest"
-# 固件/FIT 下载到 /tmp: sysupgrade 本来就会把非 /tmp 的固件复制到
-# /tmp/sysupgrade.img 再刷, 下到 p7 等于多此一举, 还留 200MB 垃圾在 p7 上。
-# 下到 /tmp 后刷完重启就自动没了, 不用清理。下载时占 200MB 内存,
-# 是 curl 直下 (没有 nginx 那层缓冲), 不是 LuCI 上传那种 400MB。
-DL_DIR="/tmp"
+# 固件/FIT 下载到 p7 eMMC, 不下到 /tmp: /tmp 是 tmpfs, 200MB 固件
+# 会直接占 200MB 内存。路由器只有约 1GB 内存, Docker/OpenClash 等
+# 服务运行时可用内存可能只剩几十 MB, 再叠加 sysupgrade 校验/解包,
+# LuCI OTA 会因内存不足中断。p7 上的旧 OTA 固件下载前会清理。
+DL_DIR="/mnt/mmcblk0p7/ota"
 # 配置备份留在 p7 (持久保存, 重启后还在, 出问题能手动恢复)
 BACKUP_DIR="/mnt/mmcblk0p7"
 STATE_DIR="/tmp/ota"
-LOG="$STATE_DIR/ota.log"
+# 日志放 p7, 刷机失败/重启后还能查; 状态和缓存仍放 /tmp
+LOG="$DL_DIR/ota.log"
 # 异步下载的状态文件: 后台下载把最终 JSON 写到这里, 为空表示还在下
 STATUS_FILE="$STATE_DIR/download-status.json"
 
 mkdir -p "$STATE_DIR" "$DL_DIR" "$BACKUP_DIR" 2>/dev/null
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
+
+# 可用内存 (KB), 刷机前后写日志便于诊断 OOM
+mem_available_kb() {
+	awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null
+}
+
+# 刷机前停掉占内存的大服务。固件已经下载并校验完成, 这时不再需要
+# Docker/OpenClash/HomeProxy 的网络服务; sysupgrade 本身也会杀进程,
+# 但提前停能先把内存还回来, 避免校验/复制镜像阶段先 OOM。
+stop_heavy_services() {
+	local svc
+	for svc in dockerd docker openclash homeproxy; do
+		if [ -x "/etc/init.d/$svc" ]; then
+			log "刷机前停止服务 $svc"
+			"/etc/init.d/$svc" stop >>"$LOG" 2>&1 || true
+		fi
+	done
+	# 旧版本 OTA 留在 /tmp 的固件占内存, 一并清掉
+	rm -f /tmp/*sysupgrade.bin /tmp/*sysupgrade.bin.tmp 2>/dev/null || true
+	sync
+	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+	log "停服务后可用内存 $(mem_available_kb) KB"
+}
 
 # 当前固件 commit, 如 e30ea18 (去掉 r0- 前缀)
 current_commit() {
@@ -179,7 +203,9 @@ cmd_download() {
 	bin_name=$(basename "$bin_url")
 	bin_path="$DL_DIR/$bin_name"
 
-	log "开始下载 $bin_name"
+	# 清掉 p7 上旧的 OTA 固件/FIT, 只留这次要下的, 避免堆积占空间
+	rm -f "$DL_DIR"/*sysupgrade.bin "$DL_DIR"/*sysupgrade.bin.tmp "$DL_DIR"/*FIT*.bin "$DL_DIR"/*FIT*.bin.tmp 2>/dev/null || true
+	log "开始下载 $bin_name 到 $DL_DIR (可用内存 $(mem_available_kb) KB)"
 	curl -fSL --max-time 600 "$bin_url" -o "$bin_path.tmp" 2>>"$LOG" || {
 		rm -f "$bin_path.tmp"
 		echo '{"ok":false,"error":"下载失败, 请检查网络或磁盘空间"}'; return 0;
@@ -227,7 +253,7 @@ cmd_update() {
 	local info bin_path fit_path kernel_changed
 	local bin_url sha256 bin_name actual fit_ok="true" fit_url fit_name
 	log "OTA 更新开始"
-	# 先检查 /tmp 里是不是已经有下好且 SHA256 校验通过的固件 (点"下载固件"时已下好)。
+	# 先检查 p7 里是不是已经有下好且 SHA256 校验通过的固件 (点"下载固件"时已下好)。
 	# 有就直接用, 不再重新下载; 只有文件缺了、校验不过、或内核变了但 FIT 没下好时才下载。
 	# (之前是无条件调 cmd_download 重下一遍 200MB, 白等 6-7 分钟, 还多一个下载失败点。)
 	info=$(cmd_check)
@@ -284,9 +310,17 @@ cmd_update() {
 	log "备份配置"
 	sysupgrade $backup_args -b "$BACKUP_DIR/backup-$(date +%Y%m%d-%H%M).tar.gz" 2>>"$LOG"
 
+	log "刷机前可用内存 $(mem_available_kb) KB"
+	# 先让 sysupgrade 自己校验镜像可刷, 不合格就不停服务、不刷
+	if ! sysupgrade -T "$bin_path" >>"$LOG" 2>&1; then
+		log "sysupgrade 镜像校验失败, 取消更新"
+		echo '{"ok":false,"error":"固件镜像校验失败, 已取消更新, 详情见 /mnt/mmcblk0p7/ota/ota.log"}'
+		return 0
+	fi
 	log "开始刷机 $bin_path (keep=$keep skip_orig=$skip_orig backup_pkgs=$backup_pkgs)"
 	echo '{"ok":true,"msg":"开始刷机, 路由器即将重启"}'
 	sleep 1
+	stop_heavy_services
 	local flash_args="-v"
 	[ "$skip_orig" = "1" ] && flash_args="$flash_args -u"
 	[ "$backup_pkgs" = "1" ] && flash_args="$flash_args -k"
