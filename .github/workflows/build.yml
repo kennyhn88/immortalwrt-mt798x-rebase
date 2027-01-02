@@ -86,6 +86,13 @@ jobs:
             325908091b19d2ac09ffe546f24026914c96bccf
           cp -a usque-src/usque package/usque
           cp -a usque-src/luci-app-usque package/luci-app-usque
+          # Kenny 2027-01-03: usque menu under VPN, not Services
+          sed -i 's|admin/services/usque|admin/vpn/usque|g' \
+            package/luci-app-usque/root/usr/share/luci/menu.d/luci-app-usque.json
+          grep -q 'admin/vpn/usque' \
+            package/luci-app-usque/root/usr/share/luci/menu.d/luci-app-usque.json
+          ! grep -q 'admin/services/usque' \
+            package/luci-app-usque/root/usr/share/luci/menu.d/luci-app-usque.json
 
       - name: Download OpenClash Meta core (clash_meta)
         run: |
