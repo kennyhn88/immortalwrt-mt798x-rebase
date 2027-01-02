@@ -79,6 +79,14 @@ jobs:
           cp -a openclash/luci-app-openclash \
             package/luci-app-openclash
 
+      - name: Add usque package
+        run: |
+          git clone https://github.com/kenzok8/openwrt-usque.git usque-src
+          test "$(git -C usque-src rev-parse HEAD)" = \
+            325908091b19d2ac09ffe546f24026914c96bccf
+          cp -a usque-src/usque package/usque
+          cp -a usque-src/luci-app-usque package/luci-app-usque
+
       - name: Download OpenClash Meta core (clash_meta)
         run: |
           mkdir -p files/etc/openclash/core
@@ -144,7 +152,7 @@ jobs:
           # A firmware that compiles without the requested packages is not a success.
           MISSING=""
           for p in luci-app-openclash docker luci-app-dockerman containerd runc \
-            luci-app-homeproxy luci-theme-maofan luci-app-maofan maofan-data luci-app-sidestore-loopback luci-app-ap-modem luci-i18n-ap-modem-zh-cn luci-app-ttyd luci-app-ddns luci-app-timewol \
+            luci-app-homeproxy luci-theme-maofan luci-app-maofan maofan-data luci-app-sidestore-loopback usque luci-app-usque luci-app-ap-modem luci-i18n-ap-modem-zh-cn luci-app-ttyd luci-app-ddns luci-app-timewol \
             luci-app-store luci-app-softethervpn luci-app-samba4 luci-app-cloudflared \
             luci-app-openlist2 luci-app-oaf luci-theme-vantage luci-nginx nginx-ssl xz-utils zstd \
             php8 php8-cli wpad icu ppp ppp-mod-pppoe luci-proto-ppp \
@@ -157,7 +165,7 @@ jobs:
             echo "ERROR: packages dropped by defconfig:$MISSING"
             exit 1
           fi
-          echo "post-defconfig check: all 44 requested items present"
+          echo "post-defconfig check: all 46 requested items present"
 
       - name: Download prebuilt UA3F APK
         run: |
